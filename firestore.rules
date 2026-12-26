@@ -1,0 +1,336 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net for every unmatched path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'mobile',
+          'defaultStateCode', 'defaultRtoCode',
+          'hasCompletedTour', 'simpleMode',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'mobile',
+          'defaultStateCode', 'defaultRtoCode',
+          'hasCompletedTour', 'simpleMode',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidString(data.fullName, 0, 120)
+        && isValidString(data.email, 0, 180)
+        && isValidString(data.mobile, 0, 20)
+        && isValidString(data.defaultStateCode, 2, 6)
+        && isValidString(data.defaultRtoCode, 2, 12)
+        && data.hasCompletedTour is bool
+        && data.simpleMode is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data, userId, appId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'referenceNumber', 'serviceId', 'serviceName', 'category',
+          'stateCode', 'stateName', 'rtoCode', 'rtoName', 'status', 'isDemo',
+          'currentWizardStep', 'completedStageCount',
+          'fullName', 'dateOfBirth', 'gender', 'relationType', 'relationName',
+          'mobile', 'email', 'bloodGroup', 'qualification',
+          'presentAddress', 'city', 'pincode', 'vehicleClasses',
+          'existingLicenceNumber', 'existingLicenceExpiry', 'changeReason',
+          'selfDeclarationAccepted', 'organDonorInterest', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'referenceNumber', 'serviceId', 'serviceName', 'category',
+          'stateCode', 'stateName', 'rtoCode', 'rtoName', 'status', 'isDemo',
+          'currentWizardStep', 'completedStageCount',
+          'fullName', 'dateOfBirth', 'gender', 'relationType', 'relationName',
+          'mobile', 'email', 'bloodGroup', 'qualification',
+          'presentAddress', 'city', 'pincode', 'vehicleClasses',
+          'existingLicenceNumber', 'existingLicenceExpiry', 'changeReason',
+          'selfDeclarationAccepted', 'organDonorInterest', 'createdAt', 'updatedAt'
+        ])
+        && data.id == appId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.referenceNumber, 1, 48)
+        && isValidString(data.serviceId, 1, 48)
+        && isValidString(data.serviceName, 1, 120)
+        && data.category in ['learners', 'driving', 'renewal', 'duplicate', 'address', 'other']
+        && isValidString(data.stateCode, 2, 6)
+        && isValidString(data.stateName, 1, 80)
+        && isValidString(data.rtoCode, 2, 12)
+        && isValidString(data.rtoName, 1, 120)
+        && data.status in ['Draft', 'Submitted (Prototype)', 'In Review (Demo)', 'Action Required (Demo)', 'Awaiting Test (Demo)']
+        && data.isDemo is bool
+        && data.currentWizardStep is number && data.currentWizardStep >= 0 && data.currentWizardStep <= 8
+        && data.completedStageCount is number && data.completedStageCount >= 0 && data.completedStageCount <= 12
+        && isValidString(data.fullName, 0, 120)
+        && isValidString(data.dateOfBirth, 0, 20)
+        && isValidString(data.gender, 0, 40)
+        && isValidString(data.relationType, 0, 40)
+        && isValidString(data.relationName, 0, 120)
+        && isValidString(data.mobile, 0, 20)
+        && isValidString(data.email, 0, 180)
+        && isValidString(data.bloodGroup, 0, 12)
+        && isValidString(data.qualification, 0, 80)
+        && isValidString(data.presentAddress, 0, 300)
+        && isValidString(data.city, 0, 80)
+        && isValidString(data.pincode, 0, 10)
+        && data.vehicleClasses is list && data.vehicleClasses.size() <= 6
+        && (data.vehicleClasses.size() == 0 || data.vehicleClasses[0] is string)
+        && isValidString(data.existingLicenceNumber, 0, 40)
+        && isValidString(data.existingLicenceExpiry, 0, 20)
+        && isValidString(data.changeReason, 0, 200)
+        && data.selfDeclarationAccepted is bool
+        && isValidString(data.organDonorInterest, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentMetadata(data, userId, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'applicationId', 'category', 'title',
+          'description', 'simpleDescription', 'required',
+          'acceptedFormats', 'maxSizeLabel', 'status',
+          'fileName', 'fileSize', 'fileType', 'uploadedAtLabel',
+          'reviewerNote', 'preparationTip', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'applicationId', 'category', 'title',
+          'description', 'simpleDescription', 'required',
+          'acceptedFormats', 'maxSizeLabel', 'status',
+          'fileName', 'fileSize', 'fileType', 'uploadedAtLabel',
+          'reviewerNote', 'preparationTip', 'createdAt', 'updatedAt'
+        ])
+        && data.id == docId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.applicationId)
+        && isValidString(data.category, 1, 60)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.description, 0, 300)
+        && isValidString(data.simpleDescription, 0, 240)
+        && data.required is bool
+        && data.acceptedFormats is list && data.acceptedFormats.size() <= 6
+        && (data.acceptedFormats.size() == 0 || data.acceptedFormats[0] is string)
+        && isValidString(data.maxSizeLabel, 0, 60)
+        // Client cannot falsely mark documents Accepted / officially verified
+        && data.status in ['Not Uploaded', 'Uploaded']
+        && isValidString(data.fileName, 0, 180)
+        && isValidString(data.fileSize, 0, 30)
+        && isValidString(data.fileType, 0, 80)
+        && isValidString(data.uploadedAtLabel, 0, 40)
+        && isValidString(data.reviewerNote, 0, 300)
+        && isValidString(data.preparationTip, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentDemo(data, userId, payId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'applicationId', 'referenceNumber', 'status',
+          'dateLabel', 'method', 'totalAmount', 'baseFee', 'smartCardFee',
+          'speedPostFee', 'isDemo', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'applicationId', 'referenceNumber', 'status',
+          'dateLabel', 'method', 'totalAmount', 'baseFee', 'smartCardFee',
+          'speedPostFee', 'isDemo', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.id == payId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.applicationId)
+        && isValidString(data.referenceNumber, 1, 48)
+        && data.status in ['Pending', 'Successful', 'Failed']
+        && isValidString(data.dateLabel, 1, 40)
+        && isValidString(data.method, 1, 80)
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000
+        && data.baseFee is number && data.baseFee >= 0 && data.baseFee <= 100000
+        && data.smartCardFee is number && data.smartCardFee >= 0 && data.smartCardFee <= 50000
+        && data.speedPostFee is number && data.speedPostFee >= 0 && data.speedPostFee <= 50000
+        // Client cannot fabricate non-demo real payments
+        && data.isDemo == true
+        && isValidString(data.note, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointmentDemo(data, userId, aptId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'applicationId', 'purpose', 'rtoCode', 'rtoName',
+          'date', 'timeSlot', 'status', 'bookingRef', 'isDemo',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'applicationId', 'purpose', 'rtoCode', 'rtoName',
+          'date', 'timeSlot', 'status', 'bookingRef', 'isDemo',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == aptId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.applicationId)
+        && isValidString(data.purpose, 1, 140)
+        && isValidString(data.rtoCode, 2, 12)
+        && isValidString(data.rtoName, 1, 120)
+        && isValidString(data.date, 1, 20)
+        && isValidString(data.timeSlot, 1, 40)
+        && data.status in ['Confirmed', 'Pending Slot', 'Rescheduled', 'Cancelled']
+        && isValidString(data.bookingRef, 1, 48)
+        // Client cannot fabricate official RTO bookings
+        && data.isDemo == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- User Profile & Private Subcollections ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'email', 'mobile', 'defaultStateCode', 'defaultRtoCode',
+          'hasCompletedTour', 'simpleMode', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /applications/{applicationId} {
+        allow get: if isValidId(userId) && isValidId(applicationId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(applicationId)
+          && isVerifiedOwner(userId)
+          && isValidApplication(incoming(), userId, applicationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(applicationId)
+          && isVerifiedOwner(userId)
+          && isValidApplication(incoming(), userId, applicationId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (incoming().referenceNumber == existing().referenceNumber || existing().status == 'Draft')
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'referenceNumber', 'serviceId', 'serviceName', 'category', 'stateCode', 'stateName',
+            'rtoCode', 'rtoName', 'status', 'currentWizardStep', 'completedStageCount',
+            'fullName', 'dateOfBirth', 'gender', 'relationType', 'relationName',
+            'mobile', 'email', 'bloodGroup', 'qualification',
+            'presentAddress', 'city', 'pincode', 'vehicleClasses',
+            'existingLicenceNumber', 'existingLicenceExpiry', 'changeReason',
+            'selfDeclarationAccepted', 'organDonorInterest', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(applicationId) && isVerifiedOwner(userId);
+      }
+
+      match /documents/{documentId} {
+        allow get: if isValidId(userId) && isValidId(documentId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(documentId)
+          && isVerifiedOwner(userId)
+          && isValidDocumentMetadata(incoming(), userId, documentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(documentId)
+          && isVerifiedOwner(userId)
+          && isValidDocumentMetadata(incoming(), userId, documentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().applicationId == existing().applicationId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'fileName', 'fileSize', 'fileType',
+            'uploadedAtLabel', 'reviewerNote', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(documentId) && isVerifiedOwner(userId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(paymentId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(paymentId)
+          && isVerifiedOwner(userId)
+          && isValidPaymentDemo(incoming(), userId, paymentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(paymentId) && isVerifiedOwner(userId);
+      }
+
+      match /appointments/{appointmentId} {
+        allow get: if isValidId(userId) && isValidId(appointmentId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(appointmentId)
+          && isVerifiedOwner(userId)
+          && isValidAppointmentDemo(incoming(), userId, appointmentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(appointmentId)
+          && isVerifiedOwner(userId)
+          && existing().status != 'Cancelled'
+          && isValidAppointmentDemo(incoming(), userId, appointmentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().applicationId == existing().applicationId
+          && incoming().bookingRef == existing().bookingRef
+          && incoming().isDemo == existing().isDemo
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'timeSlot', 'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(appointmentId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

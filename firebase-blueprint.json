@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated citizen profile, preferences, and onboarding completion state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "defaultStateCode": { "type": "string", "minLength": 2, "maxLength": 6 },
+        "defaultRtoCode": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "hasCompletedTour": { "type": "boolean" },
+        "simpleMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "mobile", "defaultStateCode", "defaultRtoCode", "hasCompletedTour", "simpleMode", "createdAt", "updatedAt"]
+    },
+    "ApplicationRecord": {
+      "title": "ApplicationRecord",
+      "description": "A user's driving licence application draft or prototype submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNumber": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["learners", "driving", "renewal", "duplicate", "address", "other"] },
+        "stateCode": { "type": "string", "minLength": 2, "maxLength": 6 },
+        "stateName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rtoCode": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "rtoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Draft", "Submitted (Prototype)", "In Review (Demo)", "Action Required (Demo)", "Awaiting Test (Demo)"] },
+        "isDemo": { "type": "boolean" },
+        "currentWizardStep": { "type": "number" },
+        "completedStageCount": { "type": "number" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "dateOfBirth": { "type": "string", "maxLength": 20 },
+        "gender": { "type": "string", "maxLength": 40 },
+        "relationType": { "type": "string", "maxLength": 40 },
+        "relationName": { "type": "string", "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 180 },
+        "bloodGroup": { "type": "string", "maxLength": 12 },
+        "qualification": { "type": "string", "maxLength": 80 },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "vehicleClasses": { "type": "array" },
+        "existingLicenceNumber": { "type": "string", "maxLength": 40 },
+        "existingLicenceExpiry": { "type": "string", "maxLength": 20 },
+        "changeReason": { "type": "string", "maxLength": 200 },
+        "selfDeclarationAccepted": { "type": "boolean" },
+        "organDonorInterest": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "referenceNumber", "serviceId", "serviceName", "category", "stateCode", "stateName", "rtoCode", "rtoName", "status", "isDemo", "currentWizardStep", "completedStageCount", "fullName", "dateOfBirth", "gender", "relationType", "relationName", "mobile", "email", "bloodGroup", "qualification", "presentAddress", "city", "pincode", "vehicleClasses", "existingLicenceNumber", "existingLicenceExpiry", "changeReason", "selfDeclarationAccepted", "organDonorInterest", "createdAt", "updatedAt"]
+    },
+    "DocumentMetadata": {
+      "title": "DocumentMetadata",
+      "description": "Metadata and upload status for a required application document (no binary blobs stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "simpleDescription": { "type": "string", "maxLength": 240 },
+        "required": { "type": "boolean" },
+        "acceptedFormats": { "type": "array" },
+        "maxSizeLabel": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Not Uploaded", "Uploaded", "Under Review", "Accepted", "Action Required"] },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "fileSize": { "type": "string", "maxLength": 30 },
+        "fileType": { "type": "string", "maxLength": 80 },
+        "uploadedAtLabel": { "type": "string", "maxLength": 40 },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "preparationTip": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "applicationId", "category", "title", "description", "simpleDescription", "required", "acceptedFormats", "maxSizeLabel", "status", "fileName", "fileSize", "fileType", "uploadedAtLabel", "reviewerNote", "preparationTip", "createdAt", "updatedAt"]
+    },
+    "PaymentDemoRecord": {
+      "title": "PaymentDemoRecord",
+      "description": "Demonstration payment/receipt summary record; client SDK cannot fabricate real charges.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNumber": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "status": { "type": "string", "enum": ["Pending", "Successful", "Failed"] },
+        "dateLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "totalAmount": { "type": "number" },
+        "baseFee": { "type": "number" },
+        "smartCardFee": { "type": "number" },
+        "speedPostFee": { "type": "number" },
+        "isDemo": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "applicationId", "referenceNumber", "status", "dateLabel", "method", "totalAmount", "baseFee", "smartCardFee", "speedPostFee", "isDemo", "note", "createdAt", "updatedAt"]
+    },
+    "AppointmentDemoRecord": {
+      "title": "AppointmentDemoRecord",
+      "description": "Demonstration appointment booking record; not a live government RTO slot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "purpose": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "rtoCode": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "rtoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "timeSlot": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Confirmed", "Pending Slot", "Rescheduled", "Cancelled"] },
+        "bookingRef": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "applicationId", "purpose", "rtoCode", "rtoName", "date", "timeSlot", "status", "bookingRef", "isDemo", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's private profile and preferences (strictly owner-only)."
+    },
+    "/users/{userId}/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ApplicationRecord" },
+      "description": "User's driving licence application drafts and prototype submissions."
+    },
+    "/users/{userId}/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentMetadata" },
+      "description": "User's uploaded document metadata and status (no binary blobs)."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentDemoRecord" },
+      "description": "User's demonstration payment/receipt summary records."
+    },
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/AppointmentDemoRecord" },
+      "description": "User's demonstration appointment booking records."
+    }
+  }
+}

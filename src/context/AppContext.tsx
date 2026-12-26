@@ -1,0 +1,1323 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth, formatUserFriendlyError, googleProvider } from '../lib/firebase';
+import {
+  createAppointmentDemoDoc,
+  createDocumentMetadataBatch,
+  createPaymentDemoDoc,
+  createUserProfileDoc,
+  deleteAllUserSubcollections,
+  deleteApplicationAndChildren,
+  fetchUserWorkspace,
+  saveApplicationDoc,
+  updateApplicationStageCount,
+  updateAppointmentDemoDoc,
+  updateUserProfileDoc,
+  upsertDocumentMetadata,
+} from '../services/driveeaseDb';
+import {
+  DEFAULT_USER_DOCUMENT_TEMPLATE,
+  DEMO_APPLICATION,
+  DEMO_APPLICATION_ID,
+  DEMO_APPOINTMENTS,
+  DEMO_DOCUMENTS,
+  DEMO_PAYMENTS,
+  LICENCE_SERVICES,
+  STATES_AND_RTOS,
+  TOUR_STEPS,
+  buildJourneyStages,
+} from '../data/officialData';
+import type {
+  AppointmentRecord,
+  ApplicationFormData,
+  ApplicationRecord,
+  DocumentItem,
+  DocumentStatus,
+  PageId,
+  PaymentRecord,
+  ServiceCategory,
+  ToastMessage,
+  UserProfile,
+} from '../types/driveease';
+
+export type TourPhase = 'idle' | 'welcome' | 'spotlight' | 'complete';
+
+interface WorkspaceState {
+  hasCompletedTour: boolean;
+  simpleMode: boolean;
+  isDemoMode: boolean;
+  selectedStateCode: string;
+  selectedRtoCode: string;
+  applications: ApplicationRecord[];
+  documents: DocumentItem[];
+  payments: PaymentRecord[];
+  appointments: AppointmentRecord[];
+  activeApplicationId: string | null;
+  demoCompletedOverride?: number | null;
+  userProfile: UserProfile;
+}
+
+const STORAGE_KEY = 'driveease_workspace_v1';
+
+const DEFAULT_PROFILE: UserProfile = {
+  fullName: '',
+  email: '',
+  mobile: '',
+  defaultStateCode: 'DL',
+  defaultRtoCode: 'DL-03',
+};
+
+function createEmptyState(): WorkspaceState {
+  return {
+    hasCompletedTour: false,
+    simpleMode: false,
+    isDemoMode: false,
+    selectedStateCode: 'DL',
+    selectedRtoCode: 'DL-03',
+    applications: [],
+    documents: [],
+    payments: [],
+    appointments: [],
+    activeApplicationId: null,
+    demoCompletedOverride: null,
+    userProfile: DEFAULT_PROFILE,
+  };
+}
+
+function loadGuestState(): WorkspaceState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
+      return {
+        hasCompletedTour: Boolean(parsed.hasCompletedTour),
+        simpleMode: Boolean(parsed.simpleMode),
+        isDemoMode: parsed.isDemoMode ?? false,
+        selectedStateCode: parsed.selectedStateCode || 'DL',
+        selectedRtoCode: parsed.selectedRtoCode || 'DL-03',
+        applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+        documents: Array.isArray(parsed.documents) ? parsed.documents : [],
+        payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+        appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
+        activeApplicationId: parsed.activeApplicationId ?? null,
+        demoCompletedOverride: typeof parsed.demoCompletedOverride === 'number' ? parsed.demoCompletedOverride : null,
+        userProfile: parsed.userProfile ? { ...DEFAULT_PROFILE, ...parsed.userProfile } : DEFAULT_PROFILE,
+      };
+    }
+  } catch {
+    // Ignore storage read issues
+  }
+  return createEmptyState();
+}
+
+function persistGuestState(state: WorkspaceState) {
+  try {
+    // Strip transient binary previewUrls before persisting locally
+    const sanitizedDocs = state.documents.map(({ previewUrl: _preview, ...rest }) => {
+      void _preview;
+      return rest;
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, documents: sanitizedDocs }));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+interface AppContextValue {
+  currentPage: PageId;
+  navigate: (page: PageId, options?: { serviceId?: string; applicationId?: string; category?: ServiceCategory | 'all' }) => void;
+  selectedServiceId: string | null;
+  setSelectedServiceId: (id: string | null) => void;
+  selectedCategoryFilter: ServiceCategory | 'all';
+  setSelectedCategoryFilter: (cat: ServiceCategory | 'all') => void;
+
+  // Auth & Sync
+  authReady: boolean;
+  user: User | null;
+  isAuthBusy: boolean;
+  isDataLoading: boolean;
+  dataError: string | null;
+  signInWithGoogle: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  retryLoadData: () => Promise<void>;
+
+  // Preferences
+  simpleMode: boolean;
+  setSimpleMode: (enabled: boolean) => void;
+  isDemoMode: boolean;
+  setDemoMode: (enabled: boolean) => void;
+  selectedStateCode: string;
+  selectedRtoCode: string;
+  setStateAndRto: (stateCode: string, rtoCode?: string) => void;
+  userProfile: UserProfile;
+  updateUserProfile: (patch: Partial<UserProfile>) => void;
+
+  // Tour
+  hasCompletedTour: boolean;
+  tourPhase: TourPhase;
+  tourStepIndex: number;
+  startTour: () => void;
+  skipTour: () => void;
+  nextTourStep: () => void;
+  prevTourStep: () => void;
+  finishTour: () => void;
+  replayTour: () => void;
+
+  // Data
+  allApplications: ApplicationRecord[];
+  activeApplication: ApplicationRecord | null;
+  setActiveApplicationId: (id: string | null) => void;
+  allDocuments: DocumentItem[];
+  allPayments: PaymentRecord[];
+  allAppointments: AppointmentRecord[];
+
+  // Mutations
+  saveApplicationDraft: (payload: {
+    id?: string;
+    serviceId: string;
+    stateCode: string;
+    rtoCode: string;
+    currentWizardStep: number;
+    formData: ApplicationFormData;
+  }) => ApplicationRecord;
+  submitPrototypeApplication: (payload: {
+    id?: string;
+    serviceId: string;
+    stateCode: string;
+    rtoCode: string;
+    formData: ApplicationFormData;
+  }) => ApplicationRecord;
+  deleteApplication: (id: string) => void;
+  updateDocumentUpload: (docId: string, applicationId: string, fileInfo: { fileName: string; fileSize: string; fileType: string; previewUrl?: string }) => void;
+  removeDocumentUpload: (docId: string) => void;
+  ensureDocumentsForApplication: (applicationId: string) => void;
+  bookDemoAppointment: (applicationId: string, date: string, timeSlot: string, purpose: string, rtoCode: string, rtoName: string) => void;
+  rescheduleDemoAppointment: (appointmentId: string, newDate: string, newSlot: string) => void;
+  cancelDemoAppointment: (appointmentId: string) => void;
+  recordDemoPayment: (applicationId: string, outcome: 'Successful' | 'Failed') => void;
+  advanceDemoStage: (applicationId: string) => void;
+  resetDemoJourney: (applicationId: string) => void;
+  clearAllLocalData: () => void;
+
+  // Toasts
+  toasts: ToastMessage[];
+  pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  dismissToast: (id: string) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [persisted, setPersisted] = useState<WorkspaceState>(() => loadGuestState());
+  const [volatilePreviews, setVolatilePreviews] = useState<Record<string, string>>({});
+  const [currentPage, setCurrentPage] = useState<PageId>('home');
+  const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<ServiceCategory | 'all'>('all');
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAuthBusy, setIsAuthBusy] = useState(false);
+  const [isDataLoading, setIsDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  const [tourPhase, setTourPhase] = useState<TourPhase>('idle');
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const tourInitializedRef = useRef(false);
+
+  const remoteAppIdsRef = useRef<Set<string>>(new Set());
+  const remoteDocIdsRef = useRef<Set<string>>(new Set());
+  const remoteAptIdsRef = useRef<Set<string>>(new Set());
+
+  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4500);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const loadRemoteWorkspaceForUser = useCallback(
+    async (firebaseUser: User) => {
+      setIsDataLoading(true);
+      setDataError(null);
+      try {
+        const remote = await fetchUserWorkspace(firebaseUser.uid);
+        let profile = remote.profile;
+
+        if (!profile) {
+          const fallbackGuest = loadGuestState();
+          profile = {
+            fullName: (firebaseUser.displayName || '').slice(0, 120),
+            email: (firebaseUser.email || '').slice(0, 180),
+            mobile: '',
+            defaultStateCode: fallbackGuest.selectedStateCode || 'DL',
+            defaultRtoCode: fallbackGuest.selectedRtoCode || 'DL-03',
+            hasCompletedTour: fallbackGuest.hasCompletedTour,
+            simpleMode: fallbackGuest.simpleMode,
+          };
+          await createUserProfileDoc(firebaseUser.uid, profile);
+        }
+
+        remoteAppIdsRef.current = new Set(remote.applications.map((a) => a.id));
+        remoteDocIdsRef.current = new Set(remote.documents.map((d) => d.id));
+        remoteAptIdsRef.current = new Set(remote.appointments.map((a) => a.id));
+
+        setPersisted((prev) => ({
+          ...prev,
+          hasCompletedTour: profile.hasCompletedTour,
+          simpleMode: profile.simpleMode,
+          selectedStateCode: profile.defaultStateCode,
+          selectedRtoCode: profile.defaultRtoCode,
+          applications: remote.applications,
+          documents: remote.documents,
+          payments: remote.payments,
+          appointments: remote.appointments,
+          activeApplicationId:
+            remote.applications[0]?.id ?? (prev.isDemoMode ? DEMO_APPLICATION_ID : null),
+          userProfile: {
+            fullName: profile.fullName,
+            email: profile.email,
+            mobile: profile.mobile,
+            defaultStateCode: profile.defaultStateCode,
+            defaultRtoCode: profile.defaultRtoCode,
+          },
+        }));
+
+        if (!tourInitializedRef.current) {
+          tourInitializedRef.current = true;
+          if (!profile.hasCompletedTour) {
+            setTourPhase('welcome');
+          }
+        }
+      } catch (err) {
+        const message = formatUserFriendlyError(err, 'Unable to load your saved DriveEase records.');
+        setDataError(message);
+        pushToast({ title: 'Cloud sync paused', description: message, tone: 'warning' });
+      } finally {
+        setIsDataLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
+  // Subscribe to Firebase Auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+
+      if (firebaseUser) {
+        void loadRemoteWorkspaceForUser(firebaseUser);
+      } else {
+        remoteAppIdsRef.current.clear();
+        remoteDocIdsRef.current.clear();
+        remoteAptIdsRef.current.clear();
+        setDataError(null);
+        setIsDataLoading(false);
+        const guest = loadGuestState();
+        setPersisted(guest);
+        if (!tourInitializedRef.current) {
+          tourInitializedRef.current = true;
+          if (!guest.hasCompletedTour) {
+            setTourPhase('welcome');
+          }
+        }
+      }
+    });
+    return unsubscribe;
+  }, [loadRemoteWorkspaceForUser]);
+
+  // Persist guest workspace locally when signed out
+  useEffect(() => {
+    if (!authReady || user) return;
+    persistGuestState(persisted);
+  }, [authReady, user, persisted]);
+
+  // Apply Simple Mode class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('simple-mode', persisted.simpleMode);
+  }, [persisted.simpleMode]);
+
+  const signInWithGoogle = useCallback(async () => {
+    setIsAuthBusy(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      pushToast({
+        title: 'Signed in with Google',
+        description: 'Your DriveEase profile and drafts now sync to your cloud workspace.',
+        tone: 'success',
+      });
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        pushToast({
+          title: 'Sign-in could not complete',
+          description: 'Please allow pop-ups and try again.',
+          tone: 'error',
+        });
+      }
+    } finally {
+      setIsAuthBusy(false);
+    }
+  }, [pushToast]);
+
+  const signOutUser = useCallback(async () => {
+    setIsAuthBusy(true);
+    try {
+      await signOut(auth);
+      setVolatilePreviews({});
+      setPersisted(createEmptyState());
+      setCurrentPage('home');
+      pushToast({
+        title: 'Signed out',
+        description: 'Your cloud records remain safely stored in your account.',
+        tone: 'info',
+      });
+    } catch {
+      pushToast({ title: 'Could not sign out', description: 'Please retry in a moment.', tone: 'error' });
+    } finally {
+      setIsAuthBusy(false);
+    }
+  }, [pushToast]);
+
+  const retryLoadData = useCallback(async () => {
+    if (user) {
+      await loadRemoteWorkspaceForUser(user);
+    }
+  }, [user, loadRemoteWorkspaceForUser]);
+
+  const reportWriteError = useCallback(
+    (err: unknown, title = 'Could not save change') => {
+      const description = formatUserFriendlyError(err);
+      setDataError(description);
+      pushToast({ title, description, tone: 'error' });
+    },
+    [pushToast]
+  );
+
+  const navigate = useCallback(
+    (page: PageId, options?: { serviceId?: string; applicationId?: string; category?: ServiceCategory | 'all' }) => {
+      if (options?.serviceId !== undefined) {
+        setSelectedServiceId(options.serviceId);
+      }
+      if (options?.applicationId !== undefined) {
+        setPersisted((prev) => ({ ...prev, activeApplicationId: options.applicationId ?? null }));
+      }
+      if (options?.category !== undefined) {
+        setSelectedCategoryFilter(options.category);
+      }
+      setCurrentPage(page);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  // Tour controls
+  const startTour = useCallback(() => {
+    setTourStepIndex(0);
+    setCurrentPage(TOUR_STEPS[0].page);
+    setTourPhase('spotlight');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const persistTourDone = useCallback(() => {
+    setPersisted((prev) => ({ ...prev, hasCompletedTour: true }));
+    if (user) {
+      void updateUserProfileDoc(user.uid, { hasCompletedTour: true }).catch((err) => {
+        reportWriteError(err, 'Could not sync tour completion');
+      });
+    }
+  }, [user, reportWriteError]);
+
+  const skipTour = useCallback(() => {
+    setTourPhase('idle');
+    persistTourDone();
+    pushToast({
+      title: 'Tour skipped',
+      description: 'You can replay the guided tour anytime from Help & Support or Settings.',
+      tone: 'info',
+    });
+  }, [persistTourDone, pushToast]);
+
+  const nextTourStep = useCallback(() => {
+    setTourStepIndex((idx) => {
+      const next = idx + 1;
+      if (next >= TOUR_STEPS.length) {
+        setTourPhase('complete');
+        return idx;
+      }
+      setCurrentPage(TOUR_STEPS[next].page);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return next;
+    });
+  }, []);
+
+  const prevTourStep = useCallback(() => {
+    setTourStepIndex((idx) => {
+      const prev = Math.max(0, idx - 1);
+      setCurrentPage(TOUR_STEPS[prev].page);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return prev;
+    });
+  }, []);
+
+  const finishTour = useCallback(() => {
+    setTourPhase('idle');
+    setCurrentPage('home');
+    persistTourDone();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    pushToast({
+      title: 'Welcome to DriveEase',
+      description: 'Explore services or toggle Demo Workspace to try a sample application.',
+      tone: 'success',
+    });
+  }, [persistTourDone, pushToast]);
+
+  const replayTour = useCallback(() => {
+    setTourStepIndex(0);
+    setCurrentPage('home');
+    setTourPhase('welcome');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Preferences
+  const setSimpleMode = useCallback(
+    (enabled: boolean) => {
+      setPersisted((prev) => ({ ...prev, simpleMode: enabled }));
+      if (user) {
+        void updateUserProfileDoc(user.uid, { simpleMode: enabled }).catch((err) => {
+          reportWriteError(err, 'Could not sync Simple Mode');
+        });
+      }
+      pushToast({
+        title: enabled ? 'Simple Mode enabled' : 'Standard Mode enabled',
+        description: enabled
+          ? 'Larger text, calmer spacing, and simpler explanations are now active.'
+          : 'Full interface density restored.',
+        tone: 'info',
+      });
+    },
+    [user, reportWriteError, pushToast]
+  );
+
+  const setDemoMode = useCallback(
+    (enabled: boolean) => {
+      setPersisted((prev) => ({
+        ...prev,
+        isDemoMode: enabled,
+        activeApplicationId: enabled ? DEMO_APPLICATION_ID : prev.applications[0]?.id ?? null,
+      }));
+      pushToast({
+        title: enabled ? 'Demo Workspace active' : 'Demo Workspace hidden',
+        description: enabled
+          ? 'Showing a sample application, documents, receipt, and appointment (not real records).'
+          : 'Switched back to your personal workspace only.',
+        tone: 'info',
+      });
+    },
+    [pushToast]
+  );
+
+  const setStateAndRto = useCallback(
+    (stateCode: string, rtoCode?: string) => {
+      const stateObj = STATES_AND_RTOS.find((s) => s.code === stateCode) || STATES_AND_RTOS[0];
+      const chosenRto = rtoCode && stateObj.rtos.some((r) => r.code === rtoCode) ? rtoCode : stateObj.rtos[0].code;
+      setPersisted((prev) => ({
+        ...prev,
+        selectedStateCode: stateObj.code,
+        selectedRtoCode: chosenRto,
+      }));
+      if (user) {
+        void updateUserProfileDoc(user.uid, {
+          defaultStateCode: stateObj.code,
+          defaultRtoCode: chosenRto,
+        }).catch(() => {
+          // Non-blocking preference sync
+        });
+      }
+    },
+    [user]
+  );
+
+  const updateUserProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
+      const prevProfile = persisted.userProfile;
+      setPersisted((prev) => ({
+        ...prev,
+        selectedStateCode: patch.defaultStateCode ?? prev.selectedStateCode,
+        selectedRtoCode: patch.defaultRtoCode ?? prev.selectedRtoCode,
+        userProfile: { ...prev.userProfile, ...patch },
+      }));
+
+      if (user) {
+        void updateUserProfileDoc(user.uid, patch)
+          .then(() => {
+            pushToast({ title: 'Profile saved to your account', tone: 'success' });
+          })
+          .catch((err) => {
+            setPersisted((prev) => ({ ...prev, userProfile: prevProfile }));
+            reportWriteError(err, 'Could not update profile');
+          });
+      } else {
+        pushToast({ title: 'Preferences saved locally', tone: 'success' });
+      }
+    },
+    [persisted.userProfile, user, reportWriteError, pushToast]
+  );
+
+  // Derived data combining user records + optional demo records + volatile preview URLs
+  const allApplications = useMemo(() => {
+    const demoOverride = persisted.demoCompletedOverride;
+    const demoApp =
+      typeof demoOverride === 'number'
+        ? {
+            ...DEMO_APPLICATION,
+            stages: DEMO_APPLICATION.stages.map((st, idx) =>
+              idx < demoOverride
+                ? { ...st, status: 'Completed' as const, lastUpdated: 'Simulated' }
+                : idx === demoOverride
+                ? { ...st, status: 'In Progress' as const, lastUpdated: 'Current step (Demo)' }
+                : { ...st, status: 'Not Started' as const, lastUpdated: undefined }
+            ),
+          }
+        : DEMO_APPLICATION;
+    return persisted.isDemoMode ? [demoApp, ...persisted.applications] : persisted.applications;
+  }, [persisted.isDemoMode, persisted.applications, persisted.demoCompletedOverride]);
+
+  const allDocuments = useMemo(() => {
+    const hydrate = (d: DocumentItem): DocumentItem =>
+      volatilePreviews[d.id] ? { ...d, previewUrl: volatilePreviews[d.id] } : d;
+    const userDocs = persisted.documents.map(hydrate);
+    if (persisted.isDemoMode) {
+      const overrideMap = new Map(userDocs.map((d) => [d.id, d]));
+      const mergedDemo = DEMO_DOCUMENTS.map((d) => hydrate(overrideMap.get(d.id) || d));
+      const nonDemoUserDocs = userDocs.filter((d) => !d.id.startsWith('doc-demo-'));
+      return [...mergedDemo, ...nonDemoUserDocs];
+    }
+    return userDocs.filter((d) => !d.id.startsWith('doc-demo-'));
+  }, [persisted.isDemoMode, persisted.documents, volatilePreviews]);
+
+  const allPayments = useMemo(() => {
+    const userPayments = persisted.payments;
+    return persisted.isDemoMode ? [...DEMO_PAYMENTS, ...userPayments] : userPayments;
+  }, [persisted.isDemoMode, persisted.payments]);
+
+  const allAppointments = useMemo(() => {
+    const userApts = persisted.appointments;
+    if (persisted.isDemoMode) {
+      const overrideIds = new Set(userApts.map((a) => a.id));
+      const baseDemo = DEMO_APPOINTMENTS.filter((a) => !overrideIds.has(a.id));
+      return [...baseDemo, ...userApts];
+    }
+    return userApts.filter((a) => !a.isDemo);
+  }, [persisted.isDemoMode, persisted.appointments]);
+
+  const activeApplication = useMemo(() => {
+    if (persisted.activeApplicationId) {
+      const match = allApplications.find((a) => a.id === persisted.activeApplicationId);
+      if (match) return match;
+    }
+    return allApplications[0] ?? null;
+  }, [allApplications, persisted.activeApplicationId]);
+
+  const setActiveApplicationId = useCallback((id: string | null) => {
+    setPersisted((prev) => ({ ...prev, activeApplicationId: id }));
+  }, []);
+
+  const ensureDocumentsForApplication = useCallback(
+    (applicationId: string) => {
+      if (applicationId === DEMO_APPLICATION_ID) return;
+      const alreadyExists = persisted.documents.some((d) => d.applicationId === applicationId);
+      if (alreadyExists) return;
+      const newDocs: DocumentItem[] = DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+        ...tpl,
+        id: `${tpl.id}-${applicationId}`,
+        applicationId,
+      }));
+      setPersisted((prev) => ({ ...prev, documents: [...prev.documents, ...newDocs] }));
+
+      if (user) {
+        void createDocumentMetadataBatch(user.uid, newDocs)
+          .then(() => {
+            newDocs.forEach((d) => remoteDocIdsRef.current.add(d.id));
+          })
+          .catch((err) => reportWriteError(err, 'Could not prepare document checklist'));
+      }
+    },
+    [persisted.documents, user, reportWriteError]
+  );
+
+  const saveApplicationDraft = useCallback(
+    (payload: {
+      id?: string;
+      serviceId: string;
+      stateCode: string;
+      rtoCode: string;
+      currentWizardStep: number;
+      formData: ApplicationFormData;
+    }): ApplicationRecord => {
+      const service = LICENCE_SERVICES.find((s) => s.id === payload.serviceId) || LICENCE_SERVICES[0];
+      const stateObj = STATES_AND_RTOS.find((s) => s.code === payload.stateCode) || STATES_AND_RTOS[0];
+      const rtoObj = stateObj.rtos.find((r) => r.code === payload.rtoCode) || stateObj.rtos[0];
+      const nowStr = new Date().toISOString().slice(0, 10);
+      const id = payload.id && payload.id !== DEMO_APPLICATION_ID ? payload.id : `app-${Date.now()}`;
+      const existing = persisted.applications.find((a) => a.id === id);
+      const isNew = !remoteAppIdsRef.current.has(id);
+
+      const record: ApplicationRecord = {
+        id,
+        referenceNumber: existing?.referenceNumber || `DE-DRAFT-${Math.floor(1000 + Math.random() * 9000)}`,
+        serviceId: service.id,
+        serviceName: service.name,
+        category: service.category,
+        stateCode: stateObj.code,
+        stateName: stateObj.name,
+        rtoCode: rtoObj.code,
+        rtoName: rtoObj.name,
+        status: 'Draft',
+        isDemo: false,
+        currentWizardStep: payload.currentWizardStep,
+        createdAt: existing?.createdAt || nowStr,
+        updatedAt: nowStr,
+        formData: payload.formData,
+        stages: buildJourneyStages(service.journeyTemplate, {
+          stateName: stateObj.name,
+          rtoName: rtoObj.name,
+          isContactless: service.isContactlessEligible,
+        }),
+      };
+
+      const hasDocs = persisted.documents.some((d) => d.applicationId === id);
+      const createdDocs: DocumentItem[] = hasDocs
+        ? []
+        : DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+            ...tpl,
+            id: `${tpl.id}-${id}`,
+            applicationId: id,
+          }));
+
+      setPersisted((prev) => ({
+        ...prev,
+        applications: [record, ...prev.applications.filter((a) => a.id !== id)],
+        documents: hasDocs ? prev.documents : [...prev.documents, ...createdDocs],
+        activeApplicationId: id,
+      }));
+
+      if (user) {
+        void (async () => {
+          try {
+            await saveApplicationDoc(user.uid, record, isNew);
+            remoteAppIdsRef.current.add(id);
+            if (createdDocs.length > 0) {
+              await createDocumentMetadataBatch(user.uid, createdDocs);
+              createdDocs.forEach((d) => remoteDocIdsRef.current.add(d.id));
+            }
+            pushToast({
+              title: 'Draft saved to cloud',
+              description: `${service.shortTitle} · ${rtoObj.code}`,
+              tone: 'success',
+            });
+          } catch (err) {
+            reportWriteError(err, 'Could not save draft');
+          }
+        })();
+      } else {
+        pushToast({
+          title: 'Draft saved locally',
+          description: `${service.shortTitle} · Sign in to sync across devices`,
+          tone: 'success',
+        });
+      }
+
+      return record;
+    },
+    [persisted.applications, persisted.documents, user, reportWriteError, pushToast]
+  );
+
+  const submitPrototypeApplication = useCallback(
+    (payload: {
+      id?: string;
+      serviceId: string;
+      stateCode: string;
+      rtoCode: string;
+      formData: ApplicationFormData;
+    }): ApplicationRecord => {
+      const service = LICENCE_SERVICES.find((s) => s.id === payload.serviceId) || LICENCE_SERVICES[0];
+      const stateObj = STATES_AND_RTOS.find((s) => s.code === payload.stateCode) || STATES_AND_RTOS[0];
+      const rtoObj = stateObj.rtos.find((r) => r.code === payload.rtoCode) || stateObj.rtos[0];
+      const nowStr = new Date().toISOString().slice(0, 10);
+      const id = payload.id && payload.id !== DEMO_APPLICATION_ID ? payload.id : `app-${Date.now()}`;
+      const isNew = !remoteAppIdsRef.current.has(id);
+
+      const stages = buildJourneyStages(service.journeyTemplate, {
+        stateName: stateObj.name,
+        rtoName: rtoObj.name,
+        isContactless: service.isContactlessEligible,
+      }).map((s, idx) =>
+        idx <= 1 ? { ...s, status: 'Completed' as const, lastUpdated: 'Today' } : idx === 2 ? { ...s, status: 'In Progress' as const } : s
+      );
+
+      const record: ApplicationRecord = {
+        id,
+        referenceNumber: `DE-PROTO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        serviceId: service.id,
+        serviceName: service.name,
+        category: service.category,
+        stateCode: stateObj.code,
+        stateName: stateObj.name,
+        rtoCode: rtoObj.code,
+        rtoName: rtoObj.name,
+        status: 'Submitted (Prototype)',
+        isDemo: false,
+        currentWizardStep: 8,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+        formData: payload.formData,
+        stages,
+      };
+
+      const hasDocs = persisted.documents.some((d) => d.applicationId === id);
+      const createdDocs: DocumentItem[] = hasDocs
+        ? []
+        : DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+            ...tpl,
+            id: `${tpl.id}-${id}`,
+            applicationId: id,
+          }));
+
+      setPersisted((prev) => ({
+        ...prev,
+        applications: [record, ...prev.applications.filter((a) => a.id !== id)],
+        documents: hasDocs ? prev.documents : [...prev.documents, ...createdDocs],
+        activeApplicationId: id,
+      }));
+
+      if (user) {
+        void (async () => {
+          try {
+            await saveApplicationDoc(user.uid, record, isNew);
+            remoteAppIdsRef.current.add(id);
+            if (createdDocs.length > 0) {
+              await createDocumentMetadataBatch(user.uid, createdDocs);
+              createdDocs.forEach((d) => remoteDocIdsRef.current.add(d.id));
+            }
+            pushToast({
+              title: 'Prototype application saved to cloud',
+              description: 'Demonstration record only — not submitted to Parivahan.',
+              tone: 'success',
+            });
+          } catch (err) {
+            reportWriteError(err, 'Could not save prototype application');
+          }
+        })();
+      } else {
+        pushToast({
+          title: 'Prototype application saved locally',
+          description: 'Demonstration record only — not submitted to Parivahan.',
+          tone: 'success',
+        });
+      }
+
+      return record;
+    },
+    [persisted.documents, user, reportWriteError, pushToast]
+  );
+
+  const deleteApplication = useCallback(
+    (id: string) => {
+      if (id === DEMO_APPLICATION_ID) {
+        setDemoMode(false);
+        return;
+      }
+      setPersisted((prev) => ({
+        ...prev,
+        applications: prev.applications.filter((a) => a.id !== id),
+        documents: prev.documents.filter((d) => d.applicationId !== id),
+        payments: prev.payments.filter((p) => p.applicationId !== id),
+        appointments: prev.appointments.filter((a) => a.applicationId !== id),
+        activeApplicationId: prev.activeApplicationId === id ? null : prev.activeApplicationId,
+      }));
+
+      if (user) {
+        void deleteApplicationAndChildren(user.uid, id)
+          .then(() => {
+            remoteAppIdsRef.current.delete(id);
+            pushToast({ title: 'Application deleted from your workspace', tone: 'info' });
+          })
+          .catch((err) => reportWriteError(err, 'Could not delete application'));
+      } else {
+        pushToast({ title: 'Application removed from local workspace', tone: 'info' });
+      }
+    },
+    [user, reportWriteError, pushToast, setDemoMode]
+  );
+
+  const updateDocumentUpload = useCallback(
+    (
+      docId: string,
+      applicationId: string,
+      fileInfo: { fileName: string; fileSize: string; fileType: string; previewUrl?: string }
+    ) => {
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      if (fileInfo.previewUrl) {
+        setVolatilePreviews((prev) => ({ ...prev, [docId]: fileInfo.previewUrl! }));
+      }
+
+      const isDemoDoc = docId.startsWith('doc-demo-');
+      const sourceList = isDemoDoc ? DEMO_DOCUMENTS : persisted.documents;
+      const target = sourceList.find((d) => d.id === docId) || persisted.documents.find((d) => d.id === docId);
+
+      const nextItem: DocumentItem = target
+        ? {
+            ...target,
+            applicationId,
+            fileName: fileInfo.fileName,
+            fileSize: fileInfo.fileSize,
+            fileType: fileInfo.fileType,
+            uploadedAt: todayLabel,
+            status: 'Uploaded' as DocumentStatus,
+            reviewerNote: 'Metadata recorded in DriveEase. Official verification occurs only on the Parivahan portal.',
+          }
+        : {
+            id: docId,
+            applicationId,
+            category: 'Supporting',
+            title: fileInfo.fileName,
+            description: 'Uploaded supporting file.',
+            simpleDescription: 'Uploaded file.',
+            required: false,
+            acceptedFormats: ['PDF', 'JPG', 'PNG'],
+            maxSizeLabel: '500 KB max',
+            fileName: fileInfo.fileName,
+            fileSize: fileInfo.fileSize,
+            fileType: fileInfo.fileType,
+            uploadedAt: todayLabel,
+            status: 'Uploaded',
+            reviewerNote: 'Metadata recorded in DriveEase. Official verification occurs only on the Parivahan portal.',
+            preparationTip: '',
+          };
+
+      setPersisted((prev) => ({
+        ...prev,
+        documents: [...prev.documents.filter((d) => d.id !== docId), nextItem],
+      }));
+
+      if (user) {
+        const existsRemotely = remoteDocIdsRef.current.has(docId);
+        void upsertDocumentMetadata(user.uid, nextItem, existsRemotely)
+          .then(() => {
+            remoteDocIdsRef.current.add(docId);
+            pushToast({
+              title: 'Document metadata saved',
+              description: `${fileInfo.fileName} (${fileInfo.fileSize}) · Status: Uploaded`,
+              tone: 'success',
+            });
+          })
+          .catch((err) => reportWriteError(err, 'Could not save document metadata'));
+      } else {
+        pushToast({
+          title: 'Document uploaded locally',
+          description: `${fileInfo.fileName} (${fileInfo.fileSize}) · Marked as Uploaded`,
+          tone: 'success',
+        });
+      }
+    },
+    [persisted.documents, user, reportWriteError, pushToast]
+  );
+
+  const removeDocumentUpload = useCallback(
+    (docId: string) => {
+      setVolatilePreviews((prev) => {
+        const next = { ...prev };
+        delete next[docId];
+        return next;
+      });
+      const existing = persisted.documents.find((d) => d.id === docId);
+      const resetDoc: DocumentItem | null = existing
+        ? {
+            ...existing,
+            status: 'Not Uploaded',
+            fileName: undefined,
+            fileSize: undefined,
+            fileType: undefined,
+            previewUrl: undefined,
+            uploadedAt: undefined,
+            reviewerNote: undefined,
+          }
+        : null;
+
+      setPersisted((prev) => ({
+        ...prev,
+        documents: prev.documents.map((d) => (d.id === docId && resetDoc ? resetDoc : d)),
+      }));
+
+      if (user && resetDoc && remoteDocIdsRef.current.has(docId)) {
+        void upsertDocumentMetadata(user.uid, resetDoc, true)
+          .then(() => pushToast({ title: 'Uploaded file removed', tone: 'info' }))
+          .catch((err) => reportWriteError(err, 'Could not update document status'));
+      } else {
+        pushToast({ title: 'Uploaded file removed', tone: 'info' });
+      }
+    },
+    [persisted.documents, user, reportWriteError, pushToast]
+  );
+
+  const bookDemoAppointment = useCallback(
+    (applicationId: string, date: string, timeSlot: string, purpose: string, rtoCode: string, rtoName: string) => {
+      const record: AppointmentRecord = {
+        id: `apt-${Date.now()}`,
+        applicationId,
+        purpose,
+        rtoCode,
+        rtoName,
+        date,
+        timeSlot,
+        status: 'Confirmed',
+        bookingRef: `DEMO-SLOT-${Math.floor(1000 + Math.random() * 9000)}`,
+        isDemo: true,
+        checklist: [
+          'Printed application acknowledgement & payment receipt',
+          'Original valid ID proof / Learner’s Licence',
+          'Vehicle papers (RC, Insurance, PUC) and L-plate for skill tests',
+          'Arrive 20–30 minutes prior to slot time',
+        ],
+      };
+      setPersisted((prev) => ({
+        ...prev,
+        appointments: [record, ...prev.appointments],
+      }));
+
+      if (user) {
+        void createAppointmentDemoDoc(user.uid, record)
+          .then(() => {
+            remoteAptIdsRef.current.add(record.id);
+            pushToast({
+              title: 'Demo appointment saved to cloud',
+              description: `${date} · ${timeSlot} (Not a real RTO booking)`,
+              tone: 'success',
+            });
+          })
+          .catch((err) => reportWriteError(err, 'Could not save demo appointment'));
+      } else {
+        pushToast({
+          title: 'Demo appointment saved locally',
+          description: `${date} · ${timeSlot} (Not a real RTO booking)`,
+          tone: 'success',
+        });
+      }
+    },
+    [user, reportWriteError, pushToast]
+  );
+
+  const rescheduleDemoAppointment = useCallback(
+    (appointmentId: string, newDate: string, newSlot: string) => {
+      const demoBase = DEMO_APPOINTMENTS.find((a) => a.id === appointmentId);
+      const existing = persisted.appointments.find((a) => a.id === appointmentId) || demoBase;
+      if (!existing || existing.status === 'Cancelled') return;
+
+      const updated: AppointmentRecord = {
+        ...existing,
+        date: newDate,
+        timeSlot: newSlot,
+        status: 'Rescheduled',
+        isDemo: true,
+      };
+      setPersisted((prev) => ({
+        ...prev,
+        appointments: [updated, ...prev.appointments.filter((a) => a.id !== appointmentId)],
+      }));
+
+      if (user) {
+        const op = remoteAptIdsRef.current.has(appointmentId)
+          ? updateAppointmentDemoDoc(user.uid, appointmentId, { date: newDate, timeSlot: newSlot, status: 'Rescheduled' })
+          : createAppointmentDemoDoc(user.uid, updated).then(() => {
+              remoteAptIdsRef.current.add(appointmentId);
+            });
+        void op
+          .then(() => pushToast({ title: 'Demo slot rescheduled', description: `${newDate} · ${newSlot}`, tone: 'info' }))
+          .catch((err) => reportWriteError(err, 'Could not reschedule slot'));
+      } else {
+        pushToast({ title: 'Demo slot rescheduled', description: `${newDate} · ${newSlot}`, tone: 'info' });
+      }
+    },
+    [persisted.appointments, user, reportWriteError, pushToast]
+  );
+
+  const cancelDemoAppointment = useCallback(
+    (appointmentId: string) => {
+      const demoBase = DEMO_APPOINTMENTS.find((a) => a.id === appointmentId);
+      const existing = persisted.appointments.find((a) => a.id === appointmentId) || demoBase;
+      if (!existing || existing.status === 'Cancelled') return;
+
+      const updated: AppointmentRecord = { ...existing, status: 'Cancelled', isDemo: true };
+      setPersisted((prev) => ({
+        ...prev,
+        appointments: [updated, ...prev.appointments.filter((a) => a.id !== appointmentId)],
+      }));
+
+      if (user) {
+        const op = remoteAptIdsRef.current.has(appointmentId)
+          ? updateAppointmentDemoDoc(user.uid, appointmentId, { status: 'Cancelled' })
+          : createAppointmentDemoDoc(user.uid, updated).then(() => {
+              remoteAptIdsRef.current.add(appointmentId);
+            });
+        void op
+          .then(() => pushToast({ title: 'Demo appointment cancelled', tone: 'info' }))
+          .catch((err) => reportWriteError(err, 'Could not cancel slot'));
+      } else {
+        pushToast({ title: 'Demo appointment cancelled', tone: 'info' });
+      }
+    },
+    [persisted.appointments, user, reportWriteError, pushToast]
+  );
+
+  const recordDemoPayment = useCallback(
+    (applicationId: string, outcome: 'Successful' | 'Failed') => {
+      const app = allApplications.find((a) => a.id === applicationId);
+      const service = LICENCE_SERVICES.find((s) => s.id === app?.serviceId) || LICENCE_SERVICES[0];
+      const base = service.estimatedBaseFee;
+      const smartCard = 200;
+      const total = base + smartCard;
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const record: PaymentRecord = {
+        id: `pay-${Date.now()}`,
+        applicationId,
+        referenceNumber: `DEMO-RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+        status: outcome,
+        date: todayLabel,
+        method: 'Demo Preview (No Charge)',
+        totalAmount: total,
+        isDemo: true,
+        note:
+          outcome === 'Successful'
+            ? 'Demonstration receipt only — no real funds were charged or transferred.'
+            : 'Simulated failed payment so you can explore pending/retry guidance.',
+        items: [
+          { id: `li-1-${Date.now()}`, label: `${service.shortTitle} Statutory Fee`, statutoryRef: 'CMVR Indicative', amount: base },
+          { id: `li-2-${Date.now()}`, label: 'Smart Card & Service Charge', statutoryRef: 'State Indicative', amount: smartCard },
+        ],
+      };
+      setPersisted((prev) => ({
+        ...prev,
+        payments: [record, ...prev.payments],
+      }));
+
+      if (user) {
+        void createPaymentDemoDoc(user.uid, record)
+          .then(() => {
+            pushToast({
+              title: outcome === 'Successful' ? 'Demo receipt saved to cloud' : 'Simulated payment failure recorded',
+              description: 'No real transaction occurred.',
+              tone: outcome === 'Successful' ? 'success' : 'warning',
+            });
+          })
+          .catch((err) => reportWriteError(err, 'Could not record demo payment'));
+      } else {
+        pushToast({
+          title: outcome === 'Successful' ? 'Demo receipt generated' : 'Simulated payment failure recorded',
+          description: 'No real transaction occurred.',
+          tone: outcome === 'Successful' ? 'success' : 'warning',
+        });
+      }
+    },
+    [allApplications, user, reportWriteError, pushToast]
+  );
+
+  const advanceDemoStage = useCallback(
+    (applicationId: string) => {
+      if (applicationId === DEMO_APPLICATION_ID) {
+        const maxLen = DEMO_APPLICATION.stages.length;
+        setPersisted((prev) => {
+          const currentDone =
+            typeof prev.demoCompletedOverride === 'number'
+              ? prev.demoCompletedOverride
+              : DEMO_APPLICATION.stages.filter((s) => s.status === 'Completed').length;
+          return { ...prev, demoCompletedOverride: Math.min(maxLen, currentDone + 1) };
+        });
+        pushToast({
+          title: 'Demo stage advanced',
+          description: 'Interactive simulation only — not a real government status change.',
+          tone: 'info',
+        });
+        return;
+      }
+
+      const target = persisted.applications.find((a) => a.id === applicationId);
+      if (!target) return;
+      const firstIncomplete = target.stages.findIndex((s) => s.status !== 'Completed');
+      if (firstIncomplete === -1) return;
+      const nextCount = firstIncomplete + 1;
+
+      setPersisted((prev) => ({
+        ...prev,
+        applications: prev.applications.map((app) =>
+          app.id === applicationId
+            ? {
+                ...app,
+                stages: app.stages.map((s, idx) =>
+                  idx === firstIncomplete
+                    ? { ...s, status: 'Completed' as const, lastUpdated: 'Simulated' }
+                    : idx === firstIncomplete + 1
+                    ? { ...s, status: 'In Progress' as const, lastUpdated: 'Next step (Demo)' }
+                    : s
+                ),
+              }
+            : app
+        ),
+      }));
+
+      if (user && remoteAppIdsRef.current.has(applicationId)) {
+        void updateApplicationStageCount(user.uid, applicationId, nextCount).catch((err) =>
+          reportWriteError(err, 'Could not sync timeline step')
+        );
+      }
+      pushToast({
+        title: 'Preview milestone marked completed',
+        description: 'Demo simulation only.',
+        tone: 'info',
+      });
+    },
+    [persisted.applications, user, reportWriteError, pushToast]
+  );
+
+  const resetDemoJourney = useCallback(
+    (applicationId: string) => {
+      if (applicationId === DEMO_APPLICATION_ID) {
+        setPersisted((prev) => ({ ...prev, demoCompletedOverride: null }));
+        pushToast({ title: 'Demo timeline reset to default sample state', tone: 'info' });
+        return;
+      }
+      setPersisted((prev) => ({
+        ...prev,
+        applications: prev.applications.map((app) =>
+          app.id === applicationId
+            ? {
+                ...app,
+                stages: app.stages.map((s, idx) =>
+                  idx === 0
+                    ? { ...s, status: 'Completed' as const }
+                    : idx === 1
+                    ? { ...s, status: 'In Progress' as const }
+                    : { ...s, status: 'Not Started' as const }
+                ),
+              }
+            : app
+        ),
+      }));
+
+      if (user && remoteAppIdsRef.current.has(applicationId)) {
+        void updateApplicationStageCount(user.uid, applicationId, 1).catch((err) =>
+          reportWriteError(err, 'Could not reset timeline step')
+        );
+      }
+      pushToast({ title: 'Preview timeline reset', tone: 'info' });
+    },
+    [user, reportWriteError, pushToast]
+  );
+
+  const clearAllLocalData = useCallback(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    setVolatilePreviews({});
+    setPersisted({
+      ...createEmptyState(),
+      hasCompletedTour: true,
+      userProfile: user
+        ? { ...DEFAULT_PROFILE, fullName: user.displayName || '', email: user.email || '' }
+        : DEFAULT_PROFILE,
+    });
+
+    if (user) {
+      void deleteAllUserSubcollections(user.uid)
+        .then(() => {
+          remoteAppIdsRef.current.clear();
+          remoteDocIdsRef.current.clear();
+          remoteAptIdsRef.current.clear();
+          pushToast({ title: 'Cloud workspace records cleared', tone: 'info' });
+        })
+        .catch((err) => reportWriteError(err, 'Could not clear cloud records'));
+    } else {
+      pushToast({ title: 'Local workspace cleared', tone: 'info' });
+    }
+  }, [user, reportWriteError, pushToast]);
+
+  const value: AppContextValue = {
+    currentPage,
+    navigate,
+    selectedServiceId,
+    setSelectedServiceId,
+    selectedCategoryFilter,
+    setSelectedCategoryFilter,
+    authReady,
+    user,
+    isAuthBusy,
+    isDataLoading,
+    dataError,
+    signInWithGoogle,
+    signOutUser,
+    retryLoadData,
+    simpleMode: persisted.simpleMode,
+    setSimpleMode,
+    isDemoMode: persisted.isDemoMode,
+    setDemoMode,
+    selectedStateCode: persisted.selectedStateCode,
+    selectedRtoCode: persisted.selectedRtoCode,
+    setStateAndRto,
+    userProfile: persisted.userProfile,
+    updateUserProfile,
+    hasCompletedTour: persisted.hasCompletedTour,
+    tourPhase,
+    tourStepIndex,
+    startTour,
+    skipTour,
+    nextTourStep,
+    prevTourStep,
+    finishTour,
+    replayTour,
+    allApplications,
+    activeApplication,
+    setActiveApplicationId,
+    allDocuments,
+    allPayments,
+    allAppointments,
+    saveApplicationDraft,
+    submitPrototypeApplication,
+    deleteApplication,
+    updateDocumentUpload,
+    removeDocumentUpload,
+    ensureDocumentsForApplication,
+    bookDemoAppointment,
+    rescheduleDemoAppointment,
+    cancelDemoAppointment,
+    recordDemoPayment,
+    advanceDemoStage,
+    resetDemoJourney,
+    clearAllLocalData,
+    toasts,
+    pushToast,
+    dismissToast,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

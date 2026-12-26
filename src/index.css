@@ -1,0 +1,308 @@
+@import "tailwindcss";
+
+@theme {
+  /* Vanilla Latte Color System */
+  --color-cream: #f6f1e6;
+  --color-cream-light: #fbf8f1;
+  --color-beige: #e8dcc3;
+  --color-beige-deep: #dfd0b3;
+  --color-latte: #d6b08c;
+  --color-caramel: #b88a5a;
+  --color-coffee: #7a4f34;
+  --color-coffee-dark: #633e27;
+  --color-espresso: #3b2a20;
+  --color-espresso-muted: #655042;
+  --color-espresso-soft: #826a59;
+
+  /* Semantic Status (Warm-harmonised, high contrast) */
+  --color-status-done: #4a6b48;
+  --color-status-done-bg: #eef2ec;
+  --color-status-progress: #8a5a2b;
+  --color-status-progress-bg: #f6ece0;
+  --color-status-action: #9c4332;
+  --color-status-action-bg: #f8e8e4;
+
+  /* Typography */
+  --font-display: "Playfair Display", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii */
+  --radius-card: 18px;
+  --radius-inner: 12px;
+  --radius-control: 10px;
+}
+
+:root {
+  color-scheme: light;
+  background-color: #f6f1e6;
+  color: #3b2a20;
+  font-family: var(--font-sans);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #f6f1e6;
+}
+
+body {
+  background-color: #f6f1e6;
+  color: #3b2a20;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Simple Mode accessibility enhancements */
+html.simple-mode {
+  font-size: 17px;
+}
+
+html.simple-mode .simple-hide {
+  display: none !important;
+}
+
+html.simple-mode .simple-card {
+  padding: 1.75rem !important;
+}
+
+/* Typography helpers */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible focus rings */
+:focus-visible {
+  outline: 2px solid #7a4f34;
+  outline-offset: 2px;
+}
+
+/* Subtle warm shadows (single-level depth) */
+.shadow-warm-sm {
+  box-shadow: 0 2px 10px -2px rgba(59, 42, 32, 0.06), 0 1px 3px 0 rgba(59, 42, 32, 0.04);
+}
+
+.shadow-warm-md {
+  box-shadow: 0 12px 32px -8px rgba(59, 42, 32, 0.1), 0 2px 8px -2px rgba(59, 42, 32, 0.05);
+}
+
+.shadow-warm-lg {
+  box-shadow: 0 24px 60px -12px rgba(59, 42, 32, 0.18), 0 4px 16px -4px rgba(59, 42, 32, 0.08);
+}
+
+/* Moving Vanilla Latte background animations */
+@keyframes gradient-drift {
+  0% {
+    background-position: 0% 50%;
+  }
+  33% {
+    background-position: 100% 25%;
+  }
+  66% {
+    background-position: 60% 100%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes float-slow-a {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(68px, -44px, 0) scale(1.12);
+  }
+}
+
+@keyframes float-slow-b {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-72px, 52px, 0) scale(0.92);
+  }
+}
+
+@keyframes float-slow-c {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(46px, 38px, 0) rotate(8deg) scale(1.08);
+  }
+}
+
+@keyframes dash-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -120;
+  }
+}
+
+@keyframes light-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes scan-beam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15%, 85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(240%);
+    opacity: 0;
+  }
+}
+
+@keyframes card-levitate {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes halo-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(184, 138, 90, 0.42);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(184, 138, 90, 0);
+  }
+}
+
+.bg-vanilla-animated {
+  background: linear-gradient(
+    128deg,
+    #f6f1e6 0%,
+    #ecdfc7 24%,
+    #f7f2e7 48%,
+    #e4d3b6 74%,
+    #f6f1e6 100%
+  );
+  background-size: 320% 320%;
+  animation: gradient-drift 18s ease-in-out infinite;
+}
+
+.animate-float-a {
+  animation: float-slow-a 16s ease-in-out infinite;
+}
+
+.animate-float-b {
+  animation: float-slow-b 20s ease-in-out infinite;
+}
+
+.animate-float-c {
+  animation: float-slow-c 24s ease-in-out infinite;
+}
+
+.animate-dash-flow {
+  animation: dash-flow 9s linear infinite;
+}
+
+.animate-light-sweep {
+  animation: light-sweep 9s ease-in-out infinite;
+}
+
+.animate-scan-beam {
+  animation: scan-beam 1.6s ease-in-out infinite;
+}
+
+.animate-card-levitate {
+  animation: card-levitate 5.5s ease-in-out infinite;
+}
+
+.animate-halo-breathe {
+  animation: halo-breathe 2.4s ease-in-out infinite;
+}
+
+/* 3D card helpers */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Layered 3D document stack depth */
+.doc-stack-card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.8) inset,
+    0 6px 18px -6px rgba(59, 42, 32, 0.1),
+    0 14px 32px -12px rgba(122, 79, 52, 0.12);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.doc-stack-card:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 12px 26px -8px rgba(59, 42, 32, 0.14),
+    0 22px 44px -14px rgba(122, 79, 52, 0.18);
+}
+
+/* Scrollbar refinement */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f2eadb;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbb497;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b09370;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .bg-vanilla-animated,
+  .animate-float-a,
+  .animate-float-b,
+  .animate-float-c,
+  .animate-dash-flow,
+  .animate-light-sweep,
+  .animate-scan-beam,
+  .animate-card-levitate,
+  .animate-halo-breathe {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
