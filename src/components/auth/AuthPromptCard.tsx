@@ -1,5 +1,6 @@
-import { ShieldCheck, Sparkles, Cloud, ArrowRight, RefreshCw, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Sparkles, Cloud, ArrowRight, RefreshCw, AlertCircle, HardDrive } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { IS_FILE_PROTOCOL } from '../../lib/firebase';
 
 interface AuthPromptCardProps {
   title?: string;
@@ -15,6 +16,34 @@ export function AuthPromptCard({
   showDemoOption = true,
 }: AuthPromptCardProps) {
   const { signInWithGoogle, isAuthBusy, isDemoMode, setDemoMode } = useApp();
+
+  if (IS_FILE_PROTOCOL) {
+    return (
+      <div className="rounded-2xl bg-[#FCF9F3] border border-[#D6B08C]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#E8DCC3] flex items-center justify-center text-[#7A4F34] shrink-0">
+            <HardDrive className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-[#3B2A20]">Standalone Demonstration Mode</p>
+            <p className="text-xs text-[#3B2A20]/70 mt-0.5 leading-relaxed">
+              Running directly from your computer with no server required. Drafts, document metadata, and demo records save locally in your browser.
+            </p>
+          </div>
+        </div>
+        {showDemoOption && !isDemoMode && (
+          <button
+            type="button"
+            onClick={() => setDemoMode(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E8DCC3] text-[#3B2A20] text-xs font-medium hover:bg-[#D6B08C]/60 transition-colors shrink-0 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#7A4F34]" />
+            Load Demo Data
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (compact) {
     return (

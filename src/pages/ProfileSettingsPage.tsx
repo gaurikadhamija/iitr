@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { DrivingLicence3DCard } from '../components/ui/DrivingLicence3DCard';
 import { DataErrorBanner } from '../components/auth/AuthPromptCard';
+import { IS_FILE_PROTOCOL } from '../lib/firebase';
 
 export function ProfileSettingsPage() {
   const {
@@ -88,17 +89,23 @@ export function ProfileSettingsPage() {
           </div>
           <div>
             <h2 className="font-display text-xl font-semibold text-espresso">
-              {user ? user.displayName || 'Signed-in citizen' : 'Cloud account sync'}
+              {IS_FILE_PROTOCOL
+                ? 'Standalone local mode'
+                : user
+                ? user.displayName || 'Signed-in citizen'
+                : 'Cloud account sync'}
             </h2>
             <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">
-              {user
+              {IS_FILE_PROTOCOL
+                ? 'Running directly from index.html. Demo records and preferences save in your browser storage. Host over http:// or https:// to enable Google Sign-In.'
+                : user
                 ? `${user.email || 'Google account connected'} · Private cloud sync enabled`
                 : 'Currently using local browser storage only. Sign in with Google to back up your workspace.'}
             </p>
           </div>
         </div>
 
-        {user ? (
+        {IS_FILE_PROTOCOL ? null : user ? (
           <button
             type="button"
             onClick={() => void signOutUser()}

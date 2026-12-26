@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -24,6 +25,11 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const standaloneAssets = path.resolve(__dirname, 'standalone-assets');
+          const distStandaloneAssets = path.resolve(distDir, 'standalone-assets');
+          if (fs.existsSync(distDir) && fs.existsSync(standaloneAssets)) {
+            fs.cpSync(standaloneAssets, distStandaloneAssets, {recursive: true, force: true});
           }
         },
       },

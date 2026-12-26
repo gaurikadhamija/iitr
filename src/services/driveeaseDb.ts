@@ -25,6 +25,13 @@ import type {
   UserProfile,
 } from '../types/driveease';
 
+function requireDb() {
+  if (!db) {
+    throw new Error('Cloud storage is unavailable in standalone offline mode.');
+  }
+  return db;
+}
+
 const DEFAULT_CHECKLIST = [
   'Printed application acknowledgement & payment receipt',
   'Original valid ID proof / Learner’s Licence',
@@ -80,6 +87,7 @@ export interface RemoteWorkspace {
 }
 
 export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const profilePath = `users/${safeUid}`;
   const appsPath = `users/${safeUid}/applications`;
@@ -89,7 +97,7 @@ export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> 
 
   let profile: RemoteUserProfile | null = null;
   try {
-    const profileSnap = await getDoc(doc(db, 'users', safeUid));
+    const profileSnap = await getDoc(doc(firestore, 'users', safeUid));
     if (profileSnap.exists()) {
       const data = profileSnap.data();
       profile = {
@@ -108,7 +116,7 @@ export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> 
 
   let applications: ApplicationRecord[] = [];
   try {
-    const q = query(collection(db, 'users', safeUid, 'applications'), where('ownerId', '==', safeUid), limit(50));
+    const q = query(collection(firestore, 'users', safeUid, 'applications'), where('ownerId', '==', safeUid), limit(50));
     const snap = await getDocs(q);
     applications = snap.docs
       .map((d) => mapRemoteApplication(d.data()))
@@ -119,7 +127,7 @@ export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> 
 
   let documents: DocumentItem[] = [];
   try {
-    const q = query(collection(db, 'users', safeUid, 'documents'), where('ownerId', '==', safeUid), limit(50));
+    const q = query(collection(firestore, 'users', safeUid, 'documents'), where('ownerId', '==', safeUid), limit(50));
     const snap = await getDocs(q);
     documents = snap.docs.map((d) => mapRemoteDocument(d.data()));
   } catch (error) {
@@ -128,7 +136,7 @@ export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> 
 
   let payments: PaymentRecord[] = [];
   try {
-    const q = query(collection(db, 'users', safeUid, 'payments'), where('ownerId', '==', safeUid), limit(50));
+    const q = query(collection(firestore, 'users', safeUid, 'payments'), where('ownerId', '==', safeUid), limit(50));
     const snap = await getDocs(q);
     payments = snap.docs.map((d) => mapRemotePayment(d.data()));
   } catch (error) {
@@ -137,7 +145,7 @@ export async function fetchUserWorkspace(uid: string): Promise<RemoteWorkspace> 
 
   let appointments: AppointmentRecord[] = [];
   try {
-    const q = query(collection(db, 'users', safeUid, 'appointments'), where('ownerId', '==', safeUid), limit(50));
+    const q = query(collection(firestore, 'users', safeUid, 'appointments'), where('ownerId', '==', safeUid), limit(50));
     const snap = await getDocs(q);
     appointments = snap.docs.map((d) => mapRemoteAppointment(d.data()));
   } catch (error) {
@@ -305,10 +313,11 @@ function mapRemoteAppointment(data: Record<string, unknown>): AppointmentRecord 
 }
 
 export async function createUserProfileDoc(uid: string, profile: RemoteUserProfile): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const path = `users/${safeUid}`;
   try {
-    await setDoc(doc(db, 'users', safeUid), {
+    await setDoc(doc(firestore, 'users', safeUid), {
       uid: safeUid,
       fullName: sanitizeString(profile.fullName, 120),
       email: sanitizeString(profile.email, 180),
@@ -326,6 +335,7 @@ export async function createUserProfileDoc(uid: string, profile: RemoteUserProfi
 }
 
 export async function updateUserProfileDoc(uid: string, patch: Partial<RemoteUserProfile>): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const path = `users/${safeUid}`;
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -338,7 +348,7 @@ export async function updateUserProfileDoc(uid: string, patch: Partial<RemoteUse
   if (patch.simpleMode !== undefined) payload.simpleMode = Boolean(patch.simpleMode);
 
   try {
-    await updateDoc(doc(db, 'users', safeUid), payload);
+    await updateDoc(doc(firestore, 'users', safeUid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -388,6 +398,7 @@ function buildApplicationWriteFields(uid: string, app: ApplicationRecord) {
 }
 
 export async function saveApplicationDoc(uid: string, app: ApplicationRecord, isNew: boolean): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeAppId = sanitizeId(app.id);
   const path = `users/${safeUid}/applications/${safeAppId}`;
@@ -395,7 +406,7 @@ export async function saveApplicationDoc(uid: string, app: ApplicationRecord, is
 
   try {
     if (isNew) {
-      await setDoc(doc(db, 'users', safeUid, 'applications', safeAppId), {
+      await setDoc(doc(firestore, 'users', safeUid, 'applications', safeAppId), {
         ...fields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -405,7 +416,7 @@ export async function saveApplicationDoc(uid: string, app: ApplicationRecord, is
       void _id;
       void _ownerId;
       void _isDemo;
-      await updateDoc(doc(db, 'users', safeUid, 'applications', safeAppId), {
+      await updateDoc(doc(firestore, 'users', safeUid, 'applications', safeAppId), {
         ...updateFields,
         updatedAt: serverTimestamp(),
       });
@@ -416,11 +427,12 @@ export async function saveApplicationDoc(uid: string, app: ApplicationRecord, is
 }
 
 export async function updateApplicationStageCount(uid: string, appId: string, completedStageCount: number): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeAppId = sanitizeId(appId);
   const path = `users/${safeUid}/applications/${safeAppId}`;
   try {
-    await updateDoc(doc(db, 'users', safeUid, 'applications', safeAppId), {
+    await updateDoc(doc(firestore, 'users', safeUid, 'applications', safeAppId), {
       completedStageCount: sanitizeNumber(completedStageCount, 0, 12, 0),
       updatedAt: serverTimestamp(),
     });
@@ -430,17 +442,18 @@ export async function updateApplicationStageCount(uid: string, appId: string, co
 }
 
 export async function deleteApplicationAndChildren(uid: string, appId: string): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeAppId = sanitizeId(appId);
   const path = `users/${safeUid}/applications/${safeAppId}`;
   try {
-    const batch = writeBatch(db);
-    batch.delete(doc(db, 'users', safeUid, 'applications', safeAppId));
+    const batch = writeBatch(firestore);
+    batch.delete(doc(firestore, 'users', safeUid, 'applications', safeAppId));
 
     const [docsSnap, paysSnap, aptsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'users', safeUid, 'documents'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
-      getDocs(query(collection(db, 'users', safeUid, 'payments'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
-      getDocs(query(collection(db, 'users', safeUid, 'appointments'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
+      getDocs(query(collection(firestore, 'users', safeUid, 'documents'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
+      getDocs(query(collection(firestore, 'users', safeUid, 'payments'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
+      getDocs(query(collection(firestore, 'users', safeUid, 'appointments'), where('ownerId', '==', safeUid), where('applicationId', '==', safeAppId), limit(50))),
     ]);
 
     docsSnap.forEach((d) => batch.delete(d.ref));
@@ -455,14 +468,15 @@ export async function deleteApplicationAndChildren(uid: string, appId: string): 
 
 export async function createDocumentMetadataBatch(uid: string, items: DocumentItem[]): Promise<void> {
   if (!items.length) return;
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const path = `users/${safeUid}/documents`;
   try {
-    const batch = writeBatch(db);
+    const batch = writeBatch(firestore);
     for (const item of items.slice(0, 10)) {
       const safeDocId = sanitizeId(item.id);
       const safeStatus: 'Not Uploaded' | 'Uploaded' = item.status === 'Uploaded' ? 'Uploaded' : 'Not Uploaded';
-      batch.set(doc(db, 'users', safeUid, 'documents', safeDocId), {
+      batch.set(doc(firestore, 'users', safeUid, 'documents', safeDocId), {
         id: safeDocId,
         ownerId: safeUid,
         applicationId: sanitizeId(item.applicationId),
@@ -491,6 +505,7 @@ export async function createDocumentMetadataBatch(uid: string, items: DocumentIt
 }
 
 export async function upsertDocumentMetadata(uid: string, item: DocumentItem, existsRemotely: boolean): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeDocId = sanitizeId(item.id);
   const path = `users/${safeUid}/documents/${safeDocId}`;
@@ -498,7 +513,7 @@ export async function upsertDocumentMetadata(uid: string, item: DocumentItem, ex
 
   try {
     if (existsRemotely) {
-      await updateDoc(doc(db, 'users', safeUid, 'documents', safeDocId), {
+      await updateDoc(doc(firestore, 'users', safeUid, 'documents', safeDocId), {
         status: safeStatus,
         fileName: sanitizeString(item.fileName, 180),
         fileSize: sanitizeString(item.fileSize, 30),
@@ -508,7 +523,7 @@ export async function upsertDocumentMetadata(uid: string, item: DocumentItem, ex
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(doc(db, 'users', safeUid, 'documents', safeDocId), {
+      await setDoc(doc(firestore, 'users', safeUid, 'documents', safeDocId), {
         id: safeDocId,
         ownerId: safeUid,
         applicationId: sanitizeId(item.applicationId),
@@ -536,6 +551,7 @@ export async function upsertDocumentMetadata(uid: string, item: DocumentItem, ex
 }
 
 export async function createPaymentDemoDoc(uid: string, record: PaymentRecord): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safePayId = sanitizeId(record.id);
   const path = `users/${safeUid}/payments/${safePayId}`;
@@ -544,7 +560,7 @@ export async function createPaymentDemoDoc(uid: string, record: PaymentRecord): 
   const speedPostFee = sanitizeNumber(record.items[2]?.amount, 0, 50000, 0);
 
   try {
-    await setDoc(doc(db, 'users', safeUid, 'payments', safePayId), {
+    await setDoc(doc(firestore, 'users', safeUid, 'payments', safePayId), {
       id: safePayId,
       ownerId: safeUid,
       applicationId: sanitizeId(record.applicationId),
@@ -567,12 +583,13 @@ export async function createPaymentDemoDoc(uid: string, record: PaymentRecord): 
 }
 
 export async function createAppointmentDemoDoc(uid: string, record: AppointmentRecord): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeAptId = sanitizeId(record.id);
   const path = `users/${safeUid}/appointments/${safeAptId}`;
 
   try {
-    await setDoc(doc(db, 'users', safeUid, 'appointments', safeAptId), {
+    await setDoc(doc(firestore, 'users', safeUid, 'appointments', safeAptId), {
       id: safeAptId,
       ownerId: safeUid,
       applicationId: sanitizeId(record.applicationId),
@@ -597,6 +614,7 @@ export async function updateAppointmentDemoDoc(
   appointmentId: string,
   patch: { date?: string; timeSlot?: string; status: AppointmentRecord['status'] }
 ): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeAptId = sanitizeId(appointmentId);
   const path = `users/${safeUid}/appointments/${safeAptId}`;
@@ -608,20 +626,21 @@ export async function updateAppointmentDemoDoc(
   if (patch.timeSlot !== undefined) payload.timeSlot = sanitizeString(patch.timeSlot, 40);
 
   try {
-    await updateDoc(doc(db, 'users', safeUid, 'appointments', safeAptId), payload);
+    await updateDoc(doc(firestore, 'users', safeUid, 'appointments', safeAptId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 export async function deleteAllUserSubcollections(uid: string): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const collections = ['applications', 'documents', 'payments', 'appointments'] as const;
   try {
     for (const col of collections) {
-      const snap = await getDocs(query(collection(db, 'users', safeUid, col), where('ownerId', '==', safeUid), limit(50)));
+      const snap = await getDocs(query(collection(firestore, 'users', safeUid, col), where('ownerId', '==', safeUid), limit(50)));
       if (!snap.empty) {
-        const batch = writeBatch(db);
+        const batch = writeBatch(firestore);
         snap.docs.forEach((d) => batch.delete(d.ref));
         await batch.commit();
       }
@@ -632,11 +651,12 @@ export async function deleteAllUserSubcollections(uid: string): Promise<void> {
 }
 
 export async function deleteSingleDoc(uid: string, subcollection: 'payments' | 'appointments' | 'documents', docId: string): Promise<void> {
+  const firestore = requireDb();
   const safeUid = sanitizeId(uid);
   const safeId = sanitizeId(docId);
   const path = `users/${safeUid}/${subcollection}/${safeId}`;
   try {
-    await deleteDoc(doc(db, 'users', safeUid, subcollection, safeId));
+    await deleteDoc(doc(firestore, 'users', safeUid, subcollection, safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

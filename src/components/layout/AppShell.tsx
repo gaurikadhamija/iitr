@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { IS_FILE_PROTOCOL } from '../../lib/firebase';
 import type { PageId } from '../../types/driveease';
 import { BrandLogo } from '../ui/BrandLogo';
 
@@ -138,7 +139,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="font-semibold text-[11px]">{simpleMode ? 'On' : 'Off'}</span>
           </button>
 
-          {user ? (
+          {IS_FILE_PROTOCOL ? (
+            <div className="px-3 py-2 mt-2 rounded-xl bg-beige/65 border border-latte/45 text-[11px] text-espresso-muted leading-snug">
+              <strong className="text-espresso font-semibold block">Standalone Demo Mode</strong>
+              Saved locally in this browser.
+            </div>
+          ) : user ? (
             <div className="pt-2 mt-2 border-t border-beige-deep/60 space-y-1.5">
               <button
                 onClick={() => handleNav('settings')}
@@ -371,7 +377,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <span>Simple Mode</span>
                   <span className="font-semibold">{simpleMode ? 'On' : 'Off'}</span>
                 </button>
-                {user ? (
+                {IS_FILE_PROTOCOL ? (
+                  <div className="px-3 py-2.5 rounded-xl bg-beige/65 border border-latte/45 text-[11px] text-espresso-muted">
+                    <strong className="text-espresso font-semibold block">Standalone Demo Mode</strong>
+                    Saved locally in this browser.
+                  </div>
+                ) : user ? (
                   <div className="pt-2 mt-1 border-t border-beige-deep/70 space-y-2">
                     <div className="flex items-center gap-2 px-2 py-1">
                       <UserCircle2 className="h-5 w-5 text-coffee shrink-0" aria-hidden="true" />

@@ -11,13 +11,20 @@ import type {
   TourStep,
 } from '../types/driveease';
 
+import dlCardImg from '../assets/images/dl_card_mockup_1798312290811.jpg';
+import roadTestImg from '../assets/images/indian_road_test_1798312291097.jpg';
+import roadSignsImg from '../assets/images/learners_road_signs_1798312291222.jpg';
+import docScanImg from '../assets/images/doc_scan_upload_1798312292964.jpg';
+import calendarImg from '../assets/images/appointment_calendar_1798312292789.jpg';
+import roadmapImg from '../assets/images/journey_roadmap_1798312293504.jpg';
+
 export const ASSET_PATHS = {
-  dlCard: '/src/assets/images/dl_card_mockup_1798312290811.jpg',
-  roadTest: '/src/assets/images/indian_road_test_1798312291097.jpg',
-  roadSigns: '/src/assets/images/learners_road_signs_1798312291222.jpg',
-  docScan: '/src/assets/images/doc_scan_upload_1798312292964.jpg',
-  calendar: '/src/assets/images/appointment_calendar_1798312292789.jpg',
-  roadmap: '/src/assets/images/journey_roadmap_1798312293504.jpg',
+  dlCard: dlCardImg,
+  roadTest: roadTestImg,
+  roadSigns: roadSignsImg,
+  docScan: docScanImg,
+  calendar: calendarImg,
+  roadmap: roadmapImg,
 };
 
 export interface RoadSignQuizItem {

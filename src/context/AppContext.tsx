@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, formatUserFriendlyError, googleProvider } from '../lib/firebase';
+import { IS_FILE_PROTOCOL, auth, formatUserFriendlyError, googleProvider } from '../lib/firebase';
 import {
   createAppointmentDemoDoc,
   createDocumentMetadataBatch,
@@ -93,6 +93,29 @@ function createEmptyState(): WorkspaceState {
   };
 }
 
+const VALID_PAGES: PageId[] = [
+  'home',
+  'services',
+  'apply',
+  'applications',
+  'documents',
+  'payments',
+  'appointments',
+  'journey',
+  'help',
+  'settings',
+];
+
+function getInitialPageFromHash(): PageId {
+  try {
+    const raw = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() as PageId;
+    if (VALID_PAGES.includes(raw)) return raw;
+  } catch {
+    // Ignore hash read errors
+  }
+  return 'home';
+}
+
 function loadGuestState(): WorkspaceState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -101,7 +124,7 @@ function loadGuestState(): WorkspaceState {
       return {
         hasCompletedTour: Boolean(parsed.hasCompletedTour),
         simpleMode: Boolean(parsed.simpleMode),
-        isDemoMode: parsed.isDemoMode ?? false,
+        isDemoMode: parsed.isDemoMode ?? IS_FILE_PROTOCOL,
         selectedStateCode: parsed.selectedStateCode || 'DL',
         selectedRtoCode: parsed.selectedRtoCode || 'DL-03',
         applications: Array.isArray(parsed.applications) ? parsed.applications : [],
@@ -116,7 +139,12 @@ function loadGuestState(): WorkspaceState {
   } catch {
     // Ignore storage read issues
   }
-  return createEmptyState();
+  const initial = createEmptyState();
+  if (IS_FILE_PROTOCOL) {
+    initial.isDemoMode = true;
+    initial.activeApplicationId = DEMO_APPLICATION_ID;
+  }
+  return initial;
 }
 
 function persistGuestState(state: WorkspaceState) {
@@ -219,7 +247,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [persisted, setPersisted] = useState<WorkspaceState>(() => loadGuestState());
   const [volatilePreviews, setVolatilePreviews] = useState<Record<string, string>>({});
-  const [currentPage, setCurrentPage] = useState<PageId>('home');
+  const [currentPage, setCurrentPage] = useState<PageId>(() => getInitialPageFromHash());
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<ServiceCategory | 'all'>('all');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -314,8 +342,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [pushToast]
   );
 
-  // Subscribe to Firebase Auth state
+  // Sync hash navigation for browser Back/Forward (works cleanly over file://)
   useEffect(() => {
+    const onHashChange = () => {
+      const next = getInitialPageFromHash();
+      setCurrentPage(next);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Subscribe to Firebase Auth state (skipped cleanly on file:// standalone opens)
+  useEffect(() => {
+    if (IS_FILE_PROTOCOL || !auth) {
+      setAuthReady(true);
+      setUser(null);
+      setIsDataLoading(false);
+      setDataError(null);
+      const guest = loadGuestState();
+      setPersisted(guest);
+      if (!tourInitializedRef.current) {
+        tourInitializedRef.current = true;
+        if (!guest.hasCompletedTour) {
+          setTourPhase('welcome');
+        }
+      }
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -353,6 +407,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [persisted.simpleMode]);
 
   const signInWithGoogle = useCallback(async () => {
+    if (IS_FILE_PROTOCOL || !auth || !googleProvider) {
+      pushToast({
+        title: 'Standalone Demo Mode',
+        description: 'Google Sign-In requires hosting over http:// or https://. All your demo work saves locally in this browser.',
+        tone: 'info',
+      });
+      return;
+    }
     setIsAuthBusy(true);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -376,12 +438,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [pushToast]);
 
   const signOutUser = useCallback(async () => {
+    if (IS_FILE_PROTOCOL || !auth) return;
     setIsAuthBusy(true);
     try {
       await signOut(auth);
       setVolatilePreviews({});
       setPersisted(createEmptyState());
       setCurrentPage('home');
+      try {
+        window.location.hash = '#home';
+      } catch {
+        // Ignore hash errors
+      }
       pushToast({
         title: 'Signed out',
         description: 'Your cloud records remain safely stored in your account.',
@@ -421,6 +489,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSelectedCategoryFilter(options.category);
       }
       setCurrentPage(page);
+      try {
+        if (window.location.hash !== `#${page}`) {
+          window.location.hash = `#${page}`;
+        }
+      } catch {
+        // Ignore hash errors
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     []
@@ -1230,7 +1305,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const clearAllLocalData = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setVolatilePreviews({});
     setPersisted({
       ...createEmptyState(),
