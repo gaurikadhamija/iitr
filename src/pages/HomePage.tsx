@@ -3,6 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Calendar,
+  CheckCircle2,
+  Clock,
+  CreditCard,
   FileText,
   FolderOpen,
   HelpCircle,
@@ -59,6 +62,7 @@ export function HomePage() {
     setDemoMode,
     allApplications,
     allDocuments,
+    allPayments,
     allAppointments,
     activeApplication,
     selectedStateCode,
@@ -81,9 +85,56 @@ export function HomePage() {
   const pendingDocsCount = allDocuments.filter(
     (d) => d.status === 'Not Uploaded' || d.status === 'Action Required'
   ).length;
+  const actionRequiredDocsCount = allDocuments.filter((d) => d.status === 'Action Required').length;
   const upcomingAppointments = allAppointments.filter(
     (a) => a.status === 'Confirmed' || a.status === 'Rescheduled'
   );
+  const totalAppsCount = allApplications.length;
+  const completedAppsCount = allApplications.filter(
+    (a) => a.status === 'Completed (Demo)' || a.stages.every((s) => s.status === 'Completed')
+  ).length;
+  const actionRequiredAppsCount = allApplications.filter((a) => a.status === 'Action Required (Demo)').length;
+  const draftAppsCount = allApplications.filter((a) => a.status === 'Draft').length;
+  const activeAppsCount = Math.max(
+    0,
+    totalAppsCount - completedAppsCount - draftAppsCount - actionRequiredAppsCount
+  );
+  const pendingActionsCount = actionRequiredDocsCount + actionRequiredAppsCount + draftAppsCount;
+
+  const statusBreakdown = [
+    { label: 'Active / In Review', count: activeAppsCount, color: 'bg-caramel' },
+    { label: 'Action Required', count: actionRequiredAppsCount, color: 'bg-[#9c4332]' },
+    { label: 'Drafts', count: draftAppsCount, color: 'bg-latte' },
+    { label: 'Completed', count: completedAppsCount, color: 'bg-[#4a6b48]' },
+  ];
+
+  const recentActivity = [
+    ...allApplications.slice(0, 3).map((app) => ({
+      id: `act-app-${app.id}`,
+      date: app.updatedAt,
+      title: app.serviceName,
+      meta: `${app.referenceNumber} · ${app.status}`,
+      page: app.status === 'Draft' ? ('apply' as const) : ('applications' as const),
+      icon: FileText,
+    })),
+    ...upcomingAppointments.slice(0, 1).map((apt) => ({
+      id: `act-apt-${apt.id}`,
+      date: apt.date,
+      title: `Upcoming: ${apt.purpose}`,
+      meta: `${apt.rtoCode} · ${apt.timeSlot}${apt.isDemo ? ' · Demo' : ''}`,
+      page: 'appointments' as const,
+      icon: Calendar,
+    })),
+    ...allPayments.slice(0, 1).map((pay) => ({
+      id: `act-pay-${pay.id}`,
+      date: pay.date,
+      title: `Payment ${pay.status}: ₹${pay.totalAmount}`,
+      meta: `${pay.referenceNumber}${pay.isDemo ? ' · Demo Data' : ''}`,
+      page: 'payments' as const,
+      icon: CreditCard,
+    })),
+  ].slice(0, 5);
+
   const completedStages = activeApplication
     ? activeApplication.stages.filter((s) => s.status === 'Completed').length
     : 0;
@@ -357,6 +408,154 @@ export function HomePage() {
               </span>
             </div>
           </TiltCard>
+        </div>
+      </section>
+
+      {/* Workspace KPI Summary, Status Chart & Recent Activity */}
+      <section className="space-y-5" aria-labelledby="workspace-overview-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="workspace-overview-heading" className="font-display text-2xl sm:text-3xl font-semibold text-espresso">
+              {isDemoMode ? 'Demo Workspace overview' : 'Your workspace overview'}
+            </h2>
+            <p className="mt-1 text-sm text-espresso-muted">
+              {isDemoMode
+                ? 'Live summary across connected sample applications, documents, payments, and appointments (DEMO DATA).'
+                : 'A live snapshot of your saved applications, documents, and scheduled visits.'}
+            </p>
+          </div>
+          {!isDemoMode && totalAppsCount === 0 && (
+            <button
+              onClick={() => setDemoMode(true)}
+              className="text-xs font-medium text-coffee hover:text-espresso underline underline-offset-4 whitespace-nowrap"
+            >
+              Load sample data
+            </button>
+          )}
+        </div>
+
+        {/* 5 KPI Summary Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          {[
+            { label: 'Total Applications', value: totalAppsCount, icon: FileText, onClick: () => navigate('applications') },
+            { label: 'Active', value: activeAppsCount, icon: Clock, onClick: () => navigate('applications') },
+            { label: 'Completed', value: completedAppsCount, icon: CheckCircle2, onClick: () => navigate('applications') },
+            { label: 'Pending Actions', value: pendingActionsCount, icon: FolderOpen, onClick: () => navigate('documents') },
+            { label: 'Upcoming Slots', value: upcomingAppointments.length, icon: Calendar, onClick: () => navigate('appointments') },
+          ].map((stat) => {
+            const Icon = stat.icon;
+            return (
+              <button
+                key={stat.label}
+                type="button"
+                onClick={stat.onClick}
+                className="text-left rounded-2xl bg-cream-light/95 border border-beige-deep/85 p-4 sm:p-5 hover:border-latte hover:-translate-y-0.5 transition-all shadow-warm-sm"
+              >
+                <div className="flex items-center justify-between gap-2 text-espresso-soft">
+                  <span className="text-[11px] font-medium leading-tight">{stat.label}</span>
+                  <Icon className="h-4 w-4 text-coffee shrink-0" aria-hidden="true" />
+                </div>
+                <p className="mt-2 font-display text-3xl font-semibold text-espresso tabular-nums">
+                  {stat.value}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Status Summary Bar Chart + Recent Activity */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 rounded-[22px] bg-cream-light/95 border border-beige-deep/85 p-6 shadow-warm-sm space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-semibold text-espresso">Application status summary</h3>
+              {isDemoMode && (
+                <span className="text-[10px] font-semibold tracking-wider uppercase text-coffee">Demo Data</span>
+              )}
+            </div>
+
+            {totalAppsCount === 0 ? (
+              <p className="text-sm text-espresso-muted leading-relaxed">
+                Start an application or enable Demo Workspace to see your live status breakdown chart.
+              </p>
+            ) : (
+              <>
+                <div className="h-3.5 w-full rounded-full bg-beige overflow-hidden flex">
+                  {statusBreakdown
+                    .filter((s) => s.count > 0)
+                    .map((s) => (
+                      <div
+                        key={s.label}
+                        className={`${s.color} h-full transition-all duration-300`}
+                        style={{ width: `${Math.max(8, Math.round((s.count / totalAppsCount) * 100))}%` }}
+                        title={`${s.label}: ${s.count}`}
+                      />
+                    ))}
+                </div>
+                <div className="space-y-2.5 pt-1">
+                  {statusBreakdown.map((s) => {
+                    const pct = totalAppsCount > 0 ? Math.round((s.count / totalAppsCount) * 100) : 0;
+                    return (
+                      <div key={s.label} className="flex items-center justify-between gap-3 text-xs sm:text-sm">
+                        <span className="inline-flex items-center gap-2 text-espresso-muted">
+                          <span className={`h-2.5 w-2.5 rounded-full ${s.color} shrink-0`} />
+                          {s.label}
+                        </span>
+                        <span className="font-mono font-medium text-espresso tabular-nums">
+                          {s.count} <span className="text-espresso-soft text-[11px]">({pct}%)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 rounded-[22px] bg-cream-light/95 border border-beige-deep/85 p-6 shadow-warm-sm space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-semibold text-espresso">Recent activity</h3>
+              <button
+                type="button"
+                onClick={() => navigate('applications')}
+                className="text-xs font-medium text-coffee hover:underline whitespace-nowrap"
+              >
+                View applications
+              </button>
+            </div>
+
+            {recentActivity.length === 0 ? (
+              <p className="text-sm text-espresso-muted">
+                No recent updates yet. Explore services or load the Demo Workspace to see connected sample activity.
+              </p>
+            ) : (
+              <div className="divide-y divide-beige-deep/65">
+                {recentActivity.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigate(item.page)}
+                      className="w-full py-3 flex items-center justify-between gap-4 text-left hover:bg-cream/60 rounded-lg px-2 -mx-2 transition-colors"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="mt-0.5 h-8 w-8 rounded-lg bg-beige/75 flex items-center justify-center text-coffee shrink-0">
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-espresso truncate">{item.title}</p>
+                          <p className="text-xs text-espresso-soft truncate">{item.meta}</p>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono text-espresso-soft tabular-nums shrink-0">
+                        {item.date}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

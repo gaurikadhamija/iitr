@@ -34,6 +34,10 @@ export function PaymentsPage() {
   } = useApp();
 
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentRecord | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Successful' | 'Pending' | 'Failed'>('All');
+
+  const visiblePayments =
+    statusFilter === 'All' ? allPayments : allPayments.filter((p) => p.status === statusFilter);
 
   // Interactive Indicative Fee Estimator state
   const [estServiceId, setEstServiceId] = useState(activeApplication?.serviceId || 'new-dl');
@@ -262,7 +266,33 @@ export function PaymentsPage() {
 
       {/* Payment History & Receipts */}
       <section className="space-y-4">
-        <h2 className="font-display text-2xl font-semibold text-espresso">Transactions &amp; receipts</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-2xl font-semibold text-espresso">Transactions &amp; receipts</h2>
+          {allPayments.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(['All', 'Successful', 'Pending', 'Failed'] as const).map((tab) => {
+                const count =
+                  tab === 'All'
+                    ? allPayments.length
+                    : allPayments.filter((p) => p.status === tab).length;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setStatusFilter(tab)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      statusFilter === tab
+                        ? 'bg-coffee text-cream-light'
+                        : 'bg-cream-light text-espresso-muted border border-beige-deep/70 hover:bg-beige/60'
+                    }`}
+                  >
+                    {tab} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         {isDataLoading ? (
           <CardListSkeleton rows={2} />
@@ -271,7 +301,7 @@ export function PaymentsPage() {
             <Receipt className="h-8 w-8 text-coffee mx-auto mb-3 opacity-80" aria-hidden="true" />
             <p className="font-display text-xl text-espresso">No transactions recorded yet</p>
             <p className="mt-2 text-sm text-espresso-muted max-w-md mx-auto">
-              Switch on Demo Workspace to inspect example Successful and Failed payment states, receipt summaries, and retry guidance.
+              Switch on Demo Workspace to inspect example Successful, Pending, and Failed payment states, receipt summaries, and retry guidance.
             </p>
             {!isDemoMode && (
               <button
@@ -283,9 +313,19 @@ export function PaymentsPage() {
               </button>
             )}
           </div>
+        ) : visiblePayments.length === 0 ? (
+          <div className="rounded-[20px] bg-cream-light border border-beige-deep/80 p-8 text-center shadow-warm-sm">
+            <p className="font-display text-xl text-espresso">No {statusFilter.toLowerCase()} transactions</p>
+            <button
+              onClick={() => setStatusFilter('All')}
+              className="mt-4 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs font-medium hover:bg-coffee-dark transition-colors"
+            >
+              Show All Transactions
+            </button>
+          </div>
         ) : (
           <div className="space-y-3">
-            {allPayments.map((pay) => (
+            {visiblePayments.map((pay) => (
               <div
                 key={pay.id}
                 className="rounded-[20px] bg-cream-light border border-beige-deep/85 p-5 sm:p-6 doc-stack-card flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -296,6 +336,11 @@ export function PaymentsPage() {
                       {pay.referenceNumber}
                     </span>
                     <StatusIndicator status={`${pay.status}${pay.isDemo ? ' (Demo)' : ''}`} />
+                    {pay.isDemo && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-coffee">
+                        Demo Data
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-espresso-muted">
                     {pay.date} · {pay.method}

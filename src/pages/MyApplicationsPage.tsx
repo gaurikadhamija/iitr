@@ -1,23 +1,34 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Calendar,
+  CreditCard,
+  Eye,
   FileText,
+  FolderOpen,
   Info,
   PlayCircle,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ASSET_PATHS } from '../data/officialData';
 import { useApp } from '../context/AppContext';
+import type { ApplicationRecord } from '../types/driveease';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SafeImage } from '../components/ui/SafeImage';
 import { StatusIndicator } from '../components/ui/StatusIndicator';
 import { AuthPromptCard, DataErrorBanner } from '../components/auth/AuthPromptCard';
 import { CardListSkeleton } from '../components/ui/SkeletonCards';
 
+type AppFilter = 'all' | 'draft' | 'active' | 'action' | 'completed';
+
 export function MyApplicationsPage() {
   const {
     allApplications,
+    allDocuments,
+    allPayments,
+    allAppointments,
     navigate,
     deleteApplication,
     setDemoMode,
@@ -29,18 +40,40 @@ export function MyApplicationsPage() {
     retryLoadData,
   } = useApp();
 
-  const [filter, setFilter] = useState<'all' | 'draft' | 'active'>('all');
+  const [filter, setFilter] = useState<AppFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'status'>('updated');
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [detailApp, setDetailApp] = useState<ApplicationRecord | null>(null);
+
+  const counts = useMemo(
+    () => ({
+      all: allApplications.length,
+      draft: allApplications.filter((a) => a.status === 'Draft').length,
+      action: allApplications.filter((a) => a.status === 'Action Required (Demo)').length,
+      completed: allApplications.filter(
+        (a) => a.status === 'Completed (Demo)' || a.stages.every((s) => s.status === 'Completed')
+      ).length,
+      active: allApplications.filter(
+        (a) =>
+          a.status !== 'Draft' &&
+          a.status !== 'Action Required (Demo)' &&
+          a.status !== 'Completed (Demo)' &&
+          !a.stages.every((s) => s.status === 'Completed')
+      ).length,
+    }),
+    [allApplications]
+  );
 
   const filtered = useMemo(() => {
-    const base =
-      filter === 'draft'
-        ? allApplications.filter((a) => a.status === 'Draft')
-        : filter === 'active'
-        ? allApplications.filter((a) => a.status !== 'Draft')
-        : allApplications;
+    const base = allApplications.filter((a) => {
+      const isDone = a.status === 'Completed (Demo)' || a.stages.every((s) => s.status === 'Completed');
+      if (filter === 'draft') return a.status === 'Draft';
+      if (filter === 'action') return a.status === 'Action Required (Demo)';
+      if (filter === 'completed') return isDone;
+      if (filter === 'active') return a.status !== 'Draft' && a.status !== 'Action Required (Demo)' && !isDone;
+      return true;
+    });
 
     const q = searchQuery.trim().toLowerCase();
     const searched = q
@@ -49,7 +82,8 @@ export function MyApplicationsPage() {
             a.serviceName.toLowerCase().includes(q) ||
             a.referenceNumber.toLowerCase().includes(q) ||
             a.rtoCode.toLowerCase().includes(q) ||
-            a.stateName.toLowerCase().includes(q)
+            a.stateName.toLowerCase().includes(q) ||
+            a.status.toLowerCase().includes(q)
         )
       : base;
 
@@ -60,6 +94,10 @@ export function MyApplicationsPage() {
     });
   }, [allApplications, filter, searchQuery, sortBy]);
 
+  const linkedDocs = detailApp ? allDocuments.filter((d) => d.applicationId === detailApp.id) : [];
+  const linkedPayments = detailApp ? allPayments.filter((p) => p.applicationId === detailApp.id) : [];
+  const linkedAppointments = detailApp ? allAppointments.filter((apt) => apt.applicationId === detailApp.id) : [];
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -68,7 +106,7 @@ export function MyApplicationsPage() {
             My Applications
           </h1>
           <p className="mt-2 text-sm sm:text-base text-espresso-muted">
-            Saved drafts, prototype submissions, and sample demo records in one calm list.
+            Saved drafts, prototype submissions, and connected sample demo records in one calm list.
           </p>
         </div>
 
@@ -92,12 +130,14 @@ export function MyApplicationsPage() {
       )}
 
       {/* Filter, Search & Sort Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           {([
-            { id: 'all', label: `All (${allApplications.length})` },
-            { id: 'draft', label: 'Drafts' },
-            { id: 'active', label: 'Submitted / Demo' },
+            { id: 'all', label: `All (${counts.all})` },
+            { id: 'active', label: `Active (${counts.active})` },
+            { id: 'action', label: `Action Required (${counts.action})` },
+            { id: 'draft', label: `Drafts (${counts.draft})` },
+            { id: 'completed', label: `Completed (${counts.completed})` },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -151,18 +191,34 @@ export function MyApplicationsPage() {
             />
           </div>
           <h2 className="font-display text-2xl font-semibold text-espresso">
-            No applications in this view yet
+            {searchQuery || filter !== 'all'
+              ? 'No matching applications found'
+              : 'No applications in this view yet'}
           </h2>
           <p className="mt-2 text-sm text-espresso-muted max-w-md mx-auto leading-relaxed">
-            Begin a step-by-step application draft, or turn on the Demo Workspace to explore a realistic sample application without entering real details.
+            {searchQuery || filter !== 'all'
+              ? 'Try clearing your search keyword or switching back to the All filter.'
+              : 'Begin a step-by-step application draft, or turn on the Demo Workspace to explore connected sample applications.'}
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <button
-              onClick={() => navigate('apply')}
-              className="px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
-            >
-              Start Guided Application
-            </button>
+            {searchQuery || filter !== 'all' ? (
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilter('all');
+                }}
+                className="px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
+              >
+                Reset Filters
+              </button>
+            ) : (
+              <button
+                onClick={() => navigate('apply')}
+                className="px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
+              >
+                Start Guided Application
+              </button>
+            )}
             {!isDemoMode && (
               <button
                 onClick={() => setDemoMode(true)}
@@ -179,32 +235,66 @@ export function MyApplicationsPage() {
           <div className="divide-y divide-beige-deep/75">
             {filtered.map((app) => {
               const completed = app.stages.filter((s) => s.status === 'Completed').length;
+              const pct = app.stages.length ? Math.round((completed / app.stages.length) * 100) : 0;
+              const pendingStage = app.stages.find((s) => s.status === 'Action Required' || s.status === 'In Progress');
+
               return (
                 <div
                   key={app.id}
-                  className="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 hover:bg-cream/60 transition-colors"
+                  className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 hover:bg-cream/60 transition-colors"
                 >
-                  <div className="space-y-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setDetailApp(app)}
+                    className="space-y-2 min-w-0 flex-1 text-left"
+                  >
                     <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="font-display text-xl font-semibold text-espresso">
+                      <h2 className="font-display text-xl font-semibold text-espresso hover:text-coffee transition-colors">
                         {app.serviceName}
                       </h2>
                       <StatusIndicator status={app.status} />
+                      {app.isDemo && (
+                        <span className="text-[10px] font-semibold tracking-wider uppercase text-coffee">
+                          Demo Data
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-espresso-soft tabular-nums">
                       <span className="font-mono">{app.referenceNumber}</span>
                       {' · '}
                       {app.stateName} ({app.rtoCode})
                       {' · '}
+                      Applied {app.createdAt}
+                      {' · '}
                       Updated {app.updatedAt}
-                      {app.isDemo ? ' · Sample Demo Record' : ''}
                     </p>
-                    <p className="text-xs text-espresso-muted tabular-nums">
-                      Timeline progress: {completed} of {app.stages.length} stages completed
-                    </p>
-                  </div>
+                    <div className="max-w-md pt-0.5 space-y-1">
+                      <div className="flex justify-between text-xs text-espresso-muted tabular-nums">
+                        <span>{completed} of {app.stages.length} stages completed</span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-beige overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-caramel to-coffee transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                    {pendingStage && (
+                      <p className="text-xs text-espresso-muted">
+                        <strong className="text-espresso font-medium">Next action:</strong> {pendingStage.nextAction}
+                      </p>
+                    )}
+                  </button>
 
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setDetailApp(app)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-beige-deep text-xs sm:text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-coffee" aria-hidden="true" />
+                      <span>Details</span>
+                    </button>
                     <button
                       onClick={() =>
                         navigate(app.status === 'Draft' ? 'apply' : 'journey', {
@@ -214,7 +304,7 @@ export function MyApplicationsPage() {
                       }
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
                     >
-                      <span>{app.status === 'Draft' ? 'Resume Draft' : 'View Timeline'}</span>
+                      <span>{app.status === 'Draft' ? 'Resume Draft' : 'Timeline'}</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
@@ -243,9 +333,145 @@ export function MyApplicationsPage() {
         <p>
           {user
             ? 'Your drafts and prototype submissions are synced privately to your DriveEase account. Official application status is always governed by Parivahan / Sarathi.'
-            : 'Records listed here are stored locally in your browser. Sign in with Google to sync them across devices. Official application status is always governed by Parivahan / Sarathi.'}
+            : 'Records listed here are stored locally in your browser. Sample Demo Data records stay synchronized across Dashboard, Documents, Payments, Appointments, and Licence Journey.'}
         </p>
       </div>
+
+      {/* Complete Application Detail Modal */}
+      {detailApp && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="app-detail-title"
+        >
+          <div onClick={() => setDetailApp(null)} className="absolute inset-0 bg-espresso/45 backdrop-blur-[2px]" />
+          <div className="relative w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-[24px] bg-cream-light border border-latte/65 p-6 sm:p-8 shadow-warm-lg space-y-6">
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-beige-deep/70">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono text-xs text-espresso-soft">{detailApp.referenceNumber}</span>
+                  <StatusIndicator status={detailApp.status} />
+                  {detailApp.isDemo && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-coffee">
+                      Demo Data
+                    </span>
+                  )}
+                </div>
+                <h2 id="app-detail-title" className="font-display text-2xl sm:text-3xl font-semibold text-espresso">
+                  {detailApp.serviceName}
+                </h2>
+                <p className="text-xs sm:text-sm text-espresso-muted">
+                  {detailApp.stateName} · {detailApp.rtoCode} — {detailApp.rtoName}
+                </p>
+              </div>
+              <button
+                onClick={() => setDetailApp(null)}
+                aria-label="Close application details"
+                className="p-2 rounded-lg text-espresso-soft hover:bg-beige/60"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Key details grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div className="rounded-xl bg-beige/55 p-4 space-y-1">
+                <p className="text-[11px] font-medium text-espresso-soft uppercase tracking-wide">Applicant</p>
+                <p className="font-semibold text-espresso">{detailApp.formData.fullName || 'Not provided yet'}</p>
+                <p className="text-xs text-espresso-muted">{detailApp.formData.email || '—'}</p>
+                <p className="text-xs text-espresso-muted">{detailApp.formData.mobile || '—'}</p>
+              </div>
+              <div className="rounded-xl bg-beige/55 p-4 space-y-1">
+                <p className="text-[11px] font-medium text-espresso-soft uppercase tracking-wide">Licence &amp; Dates</p>
+                <p className="font-semibold text-espresso">
+                  Classes: {detailApp.formData.vehicleClasses.join(', ') || '—'}
+                </p>
+                <p className="text-xs text-espresso-muted">Applied: {detailApp.createdAt}</p>
+                <p className="text-xs text-espresso-muted">Updated: {detailApp.updatedAt}</p>
+              </div>
+            </div>
+
+            {/* Connected records summary */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <button
+                onClick={() => {
+                  const id = detailApp.id;
+                  setDetailApp(null);
+                  navigate('documents', { applicationId: id });
+                }}
+                className="rounded-xl border border-beige-deep bg-cream p-3.5 text-left hover:border-latte transition-colors"
+              >
+                <FolderOpen className="h-4 w-4 text-coffee mb-1.5" aria-hidden="true" />
+                <p className="font-semibold text-espresso">{linkedDocs.length} Document{linkedDocs.length === 1 ? '' : 's'}</p>
+                <p className="text-espresso-soft mt-0.5">Open Document Centre</p>
+              </button>
+              <button
+                onClick={() => {
+                  const id = detailApp.id;
+                  setDetailApp(null);
+                  navigate('payments', { applicationId: id });
+                }}
+                className="rounded-xl border border-beige-deep bg-cream p-3.5 text-left hover:border-latte transition-colors"
+              >
+                <CreditCard className="h-4 w-4 text-coffee mb-1.5" aria-hidden="true" />
+                <p className="font-semibold text-espresso">{linkedPayments.length} Payment{linkedPayments.length === 1 ? '' : 's'}</p>
+                <p className="text-espresso-soft mt-0.5">View fee history</p>
+              </button>
+              <button
+                onClick={() => {
+                  const id = detailApp.id;
+                  setDetailApp(null);
+                  navigate('appointments', { applicationId: id });
+                }}
+                className="rounded-xl border border-beige-deep bg-cream p-3.5 text-left hover:border-latte transition-colors"
+              >
+                <Calendar className="h-4 w-4 text-coffee mb-1.5" aria-hidden="true" />
+                <p className="font-semibold text-espresso">{linkedAppointments.length} Appointment{linkedAppointments.length === 1 ? '' : 's'}</p>
+                <p className="text-espresso-soft mt-0.5">View slot details</p>
+              </button>
+            </div>
+
+            {/* Milestones preview */}
+            <div>
+              <h3 className="text-sm font-semibold text-espresso mb-2.5">Journey milestones</h3>
+              <ul className="space-y-2 text-xs">
+                {detailApp.stages.map((st) => (
+                  <li key={st.id} className="flex items-center justify-between gap-3 rounded-lg bg-beige/40 px-3.5 py-2">
+                    <span className="font-medium text-espresso">
+                      {st.stepNumber}. {st.title}
+                    </span>
+                    <StatusIndicator status={st.status} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="pt-4 border-t border-beige-deep/70 flex flex-wrap justify-end gap-3">
+              <button
+                onClick={() => setDetailApp(null)}
+                className="px-4 py-2 rounded-xl border border-beige-deep text-sm font-medium text-espresso hover:bg-beige/60 transition-colors"
+              >
+                Close
+              </button>
+              <button
+                onClick={() => {
+                  const target = detailApp;
+                  setDetailApp(null);
+                  navigate(target.status === 'Draft' ? 'apply' : 'journey', {
+                    applicationId: target.id,
+                    serviceId: target.serviceId,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
+              >
+                <span>{detailApp.status === 'Draft' ? 'Resume Draft' : 'Open Interactive Timeline'}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={Boolean(deleteTargetId)}

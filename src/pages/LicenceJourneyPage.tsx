@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -66,8 +66,22 @@ export function LicenceJourneyPage() {
   }, [activeApplication, previewService, previewServiceId, activeState.name, activeRto.name]);
 
   const completedCount = displayStages.filter((s) => s.status === 'Completed').length;
+  const activeCount = displayStages.filter(
+    (s) => s.status === 'In Progress' || s.status === 'Action Required'
+  ).length;
+  const pendingCount = Math.max(0, displayStages.length - completedCount - activeCount);
   const progressPct = displayStages.length ? Math.round((completedCount / displayStages.length) * 100) : 0;
   const canSimulate = Boolean(activeApplication && previewServiceId === 'new-driving-preview');
+
+  useEffect(() => {
+    const focusStage =
+      displayStages.find((s) => s.status === 'Action Required') ||
+      displayStages.find((s) => s.status === 'In Progress') ||
+      displayStages[displayStages.length - 1];
+    if (focusStage) {
+      setExpandedStageId(focusStage.id);
+    }
+  }, [activeApplication?.id, previewServiceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isDataLoading) {
     return <CardListSkeleton rows={4} />;
@@ -182,9 +196,12 @@ export function LicenceJourneyPage() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-espresso-muted tabular-nums">
-            {completedCount} of {displayStages.length} stages completed
-          </span>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-espresso-muted tabular-nums">
+            <span><strong className="text-[#3c5e3a]">{completedCount}</strong> completed</span>
+            <span><strong className="text-[#845324]">{activeCount}</strong> current</span>
+            <span><strong className="text-espresso">{pendingCount}</strong> pending</span>
+            <span className="text-espresso-soft">({displayStages.length} total)</span>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {canSimulate && activeApplication ? (

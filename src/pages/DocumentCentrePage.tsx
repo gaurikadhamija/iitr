@@ -31,8 +31,10 @@ const STATUS_FILTERS: ('All' | DocumentStatus)[] = [
 
 export function DocumentCentrePage() {
   const {
+    allApplications,
     allDocuments,
     activeApplication,
+    setActiveApplicationId,
     updateDocumentUpload,
     removeDocumentUpload,
     simpleMode,
@@ -47,16 +49,31 @@ export function DocumentCentrePage() {
   } = useApp();
 
   const [statusFilter, setStatusFilter] = useState<'All' | DocumentStatus>('All');
+  const [scope, setScope] = useState<'active' | 'all'>('all');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
 
-  const visibleDocs = useMemo(() => {
-    const list = activeApplication
-      ? allDocuments.filter((d) => d.applicationId === activeApplication.id)
-      : allDocuments;
-    return statusFilter === 'All' ? list : list.filter((d) => d.status === statusFilter);
-  }, [allDocuments, activeApplication, statusFilter]);
+  const scopedDocs = useMemo(() => {
+    if (scope === 'active' && activeApplication) {
+      return allDocuments.filter((d) => d.applicationId === activeApplication.id);
+    }
+    return allDocuments;
+  }, [allDocuments, activeApplication, scope]);
+
+  const visibleDocs = useMemo(
+    () => (statusFilter === 'All' ? scopedDocs : scopedDocs.filter((d) => d.status === statusFilter)),
+    [scopedDocs, statusFilter]
+  );
+
+  const statusCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    map.set('All', scopedDocs.length);
+    for (const d of scopedDocs) {
+      map.set(d.status, (map.get(d.status) || 0) + 1);
+    }
+    return map;
+  }, [scopedDocs]);
 
   const runSimulatedScan = (doc: DocumentItem) => {
     setUploadingId(doc.id);
@@ -163,22 +180,51 @@ export function DocumentCentrePage() {
         </span>
       </div>
 
-      {/* Status Filter Tabs */}
+      {/* Application Scope & Status Filter Tabs */}
       {allDocuments.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {STATUS_FILTERS.map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFilter === st
-                  ? 'bg-coffee text-cream-light'
-                  : 'bg-cream-light text-espresso-muted border border-beige-deep/70 hover:bg-beige/60 hover:text-espresso'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+        <div className="space-y-3">
+          {allApplications.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-xs font-medium text-espresso-muted flex items-center gap-2">
+                <span>Filter by application:</span>
+                <select
+                  value={scope === 'all' ? '__all__' : activeApplication?.id || '__all__'}
+                  onChange={(e) => {
+                    if (e.target.value === '__all__') {
+                      setScope('all');
+                    } else {
+                      setActiveApplicationId(e.target.value);
+                      setScope('active');
+                    }
+                  }}
+                  className="rounded-xl bg-cream-light border border-beige-deep/85 px-3 py-1.5 text-xs sm:text-sm text-espresso focus:outline-coffee"
+                >
+                  <option value="__all__">All Applications ({allDocuments.length} docs)</option>
+                  {allApplications.map((app) => (
+                    <option key={app.id} value={app.id}>
+                      {app.serviceName} ({app.referenceNumber})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {STATUS_FILTERS.map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  statusFilter === st
+                    ? 'bg-coffee text-cream-light'
+                    : 'bg-cream-light text-espresso-muted border border-beige-deep/70 hover:bg-beige/60 hover:text-espresso'
+                }`}
+              >
+                {st} ({statusCounts.get(st) || 0})
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -215,6 +261,24 @@ export function DocumentCentrePage() {
               Load Sample Documents
             </button>
           </div>
+        </div>
+      ) : visibleDocs.length === 0 ? (
+        <div className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-8 sm:p-10 text-center shadow-warm-sm">
+          <p className="font-display text-xl font-semibold text-espresso">
+            No documents match &ldquo;{statusFilter}&rdquo;
+          </p>
+          <p className="mt-1.5 text-sm text-espresso-muted">
+            Switch to All statuses or show documents across all applications.
+          </p>
+          <button
+            onClick={() => {
+              setStatusFilter('All');
+              setScope('all');
+            }}
+            className="mt-5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors"
+          >
+            Show All Documents
+          </button>
         </div>
       ) : (
         <div className="space-y-4">

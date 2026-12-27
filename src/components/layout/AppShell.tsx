@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row text-espresso">
+    <div id="driveease-app-shell" className="min-h-screen flex flex-col lg:flex-row text-espresso">
       {/* Desktop Left Sidebar */}
       <aside
         aria-label="Primary navigation"
@@ -240,19 +240,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        {/* Main Viewport */}
+        {/* Main Viewport — non-blocking page swap prevents blank screens after tour completion */}
         <main className="flex-1 w-full max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-10 pb-24 lg:pb-12">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={currentPage}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={currentPage}
+            initial={{ opacity: 1, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.div>
         </main>
 
         {/* Calm minimal footer */}

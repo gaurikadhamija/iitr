@@ -147,9 +147,14 @@ export function AppointmentsPage() {
         </span>
       </div>
 
-      {/* Current Appointments */}
-      <section className="space-y-4">
-        <h2 className="font-display text-2xl font-semibold text-espresso">Your appointments</h2>
+      {/* Upcoming & Previous Appointments */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-semibold text-espresso">Upcoming appointments</h2>
+          <span className="text-xs text-espresso-soft tabular-nums">
+            {allAppointments.filter((a) => a.status === 'Confirmed' || a.status === 'Rescheduled' || a.status === 'Pending Slot').length} upcoming
+          </span>
+        </div>
 
         {isDataLoading ? (
           <CardListSkeleton rows={2} />
@@ -158,42 +163,48 @@ export function AppointmentsPage() {
             <Calendar className="h-8 w-8 text-coffee mx-auto mb-3 opacity-80" aria-hidden="true" />
             <p className="font-display text-xl text-espresso">No appointments scheduled</p>
             <p className="mt-1.5 text-sm text-espresso-muted">
-              Select a highlighted date in the calendar below to preview a booking and preparation checklist.
+              Select a highlighted date in the calendar below to preview a simulated booking and preparation checklist.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
-            {allAppointments.map((apt) => (
-              <div
-                key={apt.id}
-                className="rounded-[22px] bg-cream-light border border-beige-deep/85 p-6 sm:p-7 doc-stack-card"
-              >
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-5 pb-5 border-b border-beige-deep/70">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h3 className="font-display text-xl font-semibold text-espresso">{apt.purpose}</h3>
-                      <StatusIndicator status={`${apt.status}${apt.isDemo ? ' (Demo)' : ''}`} />
+            {allAppointments
+              .filter((a) => a.status === 'Confirmed' || a.status === 'Rescheduled' || a.status === 'Pending Slot')
+              .map((apt) => (
+                <div
+                  key={apt.id}
+                  className="rounded-[22px] bg-cream-light border border-beige-deep/85 p-6 sm:p-7 doc-stack-card"
+                >
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-5 pb-5 border-b border-beige-deep/70">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <h3 className="font-display text-xl font-semibold text-espresso">{apt.purpose}</h3>
+                        <StatusIndicator status={`${apt.status}${apt.isDemo ? ' (Demo)' : ''}`} />
+                        {apt.isDemo && (
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-coffee">
+                            Simulation
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-espresso-muted">
+                        <span className="inline-flex items-center gap-1.5 tabular-nums">
+                          <Calendar className="h-4 w-4 text-coffee" aria-hidden="true" />
+                          {apt.date}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 tabular-nums">
+                          <Clock className="h-4 w-4 text-coffee" aria-hidden="true" />
+                          {apt.timeSlot}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-4 w-4 text-coffee" aria-hidden="true" />
+                          {apt.rtoCode} — {apt.rtoName}
+                        </span>
+                      </div>
+                      <p className="text-xs font-mono text-espresso-soft tabular-nums">
+                        Booking ref: {apt.bookingRef}
+                      </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-espresso-muted">
-                      <span className="inline-flex items-center gap-1.5 tabular-nums">
-                        <Calendar className="h-4 w-4 text-coffee" aria-hidden="true" />
-                        {apt.date}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 tabular-nums">
-                        <Clock className="h-4 w-4 text-coffee" aria-hidden="true" />
-                        {apt.timeSlot}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-4 w-4 text-coffee" aria-hidden="true" />
-                        {apt.rtoCode} — {apt.rtoName}
-                      </span>
-                    </div>
-                    <p className="text-xs font-mono text-espresso-soft tabular-nums">
-                      Booking ref: {apt.bookingRef}
-                    </p>
-                  </div>
 
-                  {apt.status !== 'Cancelled' && (
                     <div className="flex flex-wrap gap-2.5 shrink-0">
                       <button
                         onClick={() => {
@@ -211,22 +222,55 @@ export function AppointmentsPage() {
                         Cancel
                       </button>
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                <div className="pt-5">
-                  <p className="text-xs font-semibold text-espresso mb-3">Preparation checklist</p>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm text-espresso-muted">
-                    {apt.checklist.map((item) => (
-                      <li key={item} className="flex items-start gap-2">
-                        <Check className="h-4 w-4 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="pt-5">
+                    <p className="text-xs font-semibold text-espresso mb-3">Preparation checklist</p>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm text-espresso-muted">
+                      {apt.checklist.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <Check className="h-4 w-4 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
+              ))}
+
+            {allAppointments.some((a) => a.status === 'Completed' || a.status === 'Cancelled') && (
+              <div className="pt-4 space-y-4">
+                <h2 className="font-display text-2xl font-semibold text-espresso">Previous &amp; cancelled appointments</h2>
+                {allAppointments
+                  .filter((a) => a.status === 'Completed' || a.status === 'Cancelled')
+                  .map((apt) => (
+                    <div
+                      key={apt.id}
+                      className="rounded-[22px] bg-cream-light/85 border border-beige-deep/75 p-5 sm:p-6 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <h3 className="font-display text-lg font-semibold text-espresso">{apt.purpose}</h3>
+                            <StatusIndicator status={`${apt.status}${apt.isDemo ? ' (Demo)' : ''}`} />
+                          </div>
+                          <p className="text-xs text-espresso-muted tabular-nums">
+                            {apt.date} · {apt.timeSlot} · {apt.rtoCode} — {apt.rtoName} · Ref: {apt.bookingRef}
+                          </p>
+                        </div>
+                      </div>
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-espresso-muted pt-2 border-t border-beige-deep/60">
+                        {apt.checklist.map((item) => (
+                          <li key={item} className="flex items-start gap-2">
+                            <Check className="h-3.5 w-3.5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
               </div>
-            ))}
+            )}
           </div>
         )}
       </section>

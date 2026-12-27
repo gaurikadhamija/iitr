@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Cloud, Compass, Eye, LogIn, LogOut, PlayCircle, Trash2 } from 'lucide-react';
-import { STATES_AND_RTOS } from '../data/officialData';
+import { Bell, Cloud, Compass, Eye, LogIn, LogOut, PlayCircle, Trash2 } from 'lucide-react';
+import { DEMO_USER_PROFILE, STATES_AND_RTOS } from '../data/officialData';
 import { useApp } from '../context/AppContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { DrivingLicence3DCard } from '../components/ui/DrivingLicence3DCard';
@@ -17,6 +17,8 @@ export function ProfileSettingsPage() {
     retryLoadData,
     userProfile,
     updateUserProfile,
+    notificationPrefs,
+    updateNotificationPrefs,
     selectedStateCode,
     selectedRtoCode,
     setStateAndRto,
@@ -28,16 +30,23 @@ export function ProfileSettingsPage() {
     clearAllLocalData,
   } = useApp();
 
-  const [fullName, setFullName] = useState(userProfile.fullName);
-  const [email, setEmail] = useState(userProfile.email);
-  const [mobile, setMobile] = useState(userProfile.mobile);
+  const effectiveProfile =
+    !user && isDemoMode && !userProfile.fullName && !userProfile.email
+      ? DEMO_USER_PROFILE
+      : userProfile;
+  const isShowingSampleProfile =
+    !user && isDemoMode && !userProfile.fullName && !userProfile.email;
+
+  const [fullName, setFullName] = useState(effectiveProfile.fullName);
+  const [email, setEmail] = useState(effectiveProfile.email);
+  const [mobile, setMobile] = useState(effectiveProfile.mobile);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   useEffect(() => {
-    setFullName(userProfile.fullName);
-    setEmail(userProfile.email);
-    setMobile(userProfile.mobile);
-  }, [userProfile.fullName, userProfile.email, userProfile.mobile]);
+    setFullName(effectiveProfile.fullName);
+    setEmail(effectiveProfile.email);
+    setMobile(effectiveProfile.mobile);
+  }, [effectiveProfile.fullName, effectiveProfile.email, effectiveProfile.mobile]);
 
   const activeState = STATES_AND_RTOS.find((s) => s.code === selectedStateCode) || STATES_AND_RTOS[0];
 
@@ -133,7 +142,14 @@ export function ProfileSettingsPage() {
         onSubmit={handleSaveProfile}
         className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm space-y-5"
       >
-        <h2 className="font-display text-2xl font-semibold text-espresso">Personal preferences</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-semibold text-espresso">Personal preferences</h2>
+          {isShowingSampleProfile && (
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-coffee">
+              Sample Information (Demo)
+            </span>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <label className="flex flex-col gap-1.5 text-sm font-medium text-espresso">
             <span>Preferred Name</span>
@@ -202,6 +218,64 @@ export function ProfileSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Notification Preferences (Local Demo Controls) */}
+      <section className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm space-y-5">
+        <div className="flex items-start gap-3">
+          <Bell className="h-5 w-5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-espresso">Notification preferences</h2>
+            <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">
+              Preview alert preferences saved locally in this browser (no real SMS or emails are sent).
+            </p>
+          </div>
+        </div>
+        <div className="divide-y divide-beige-deep/70">
+          {([
+            {
+              key: 'applicationUpdates' as const,
+              title: 'Application status updates',
+              desc: 'Milestone progress notifications for drafts and submitted flows.',
+            },
+            {
+              key: 'documentAlerts' as const,
+              title: 'Document review alerts',
+              desc: 'Reminders when a photo, signature, or address proof needs attention.',
+            },
+            {
+              key: 'appointmentReminders' as const,
+              title: 'Appointment reminders',
+              desc: 'Checklist alerts ahead of scheduled driving test slots.',
+            },
+            {
+              key: 'paymentReceipts' as const,
+              title: 'Payment receipt summaries',
+              desc: 'Instant summary logs for completed or pending fee demonstrations.',
+            },
+          ]).map((pref) => {
+            const enabled = notificationPrefs[pref.key];
+            return (
+              <div key={pref.key} className="py-4 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-espresso">{pref.title}</p>
+                  <p className="text-xs text-espresso-muted mt-0.5">{pref.desc}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  onClick={() => updateNotificationPrefs({ [pref.key]: !enabled })}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    enabled ? 'bg-coffee text-cream-light' : 'bg-beige text-espresso hover:bg-beige-deep'
+                  }`}
+                >
+                  {enabled ? 'On' : 'Off'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Experience & Accessibility Toggles */}
       <section className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm divide-y divide-beige-deep/70">

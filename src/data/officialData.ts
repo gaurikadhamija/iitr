@@ -9,6 +9,7 @@ import type {
   PaymentRecord,
   StateInfo,
   TourStep,
+  UserProfile,
 } from '../types/driveease';
 
 import dlCardImg from '../assets/images/dl_card_mockup_1798312290811.jpg';
@@ -739,6 +740,14 @@ export function buildJourneyStages(
 
 export const DEMO_APPLICATION_ID = 'app-demo-4812';
 
+export const DEMO_USER_PROFILE: UserProfile = {
+  fullName: 'Aarav Sharma (Sample)',
+  email: 'sample.citizen@example.org',
+  mobile: '98XXXXXX10',
+  defaultStateCode: 'DL',
+  defaultRtoCode: 'DL-03',
+};
+
 export const DEMO_APPLICATION: ApplicationRecord = {
   id: DEMO_APPLICATION_ID,
   referenceNumber: 'DE-DEMO-2026-4812',
@@ -755,13 +764,13 @@ export const DEMO_APPLICATION: ApplicationRecord = {
   createdAt: '2026-12-18',
   updatedAt: '2026-12-22',
   formData: {
-    fullName: 'Aarav Sharma (Sample)',
+    fullName: DEMO_USER_PROFILE.fullName,
     dateOfBirth: '2001-05-14',
     gender: 'Prefer not to say',
     relationType: 'Parent / Guardian',
     relationName: 'R. Sharma (Sample)',
-    mobile: '98XXXXXX10',
-    email: 'sample.citizen@example.org',
+    mobile: DEMO_USER_PROFILE.mobile,
+    email: DEMO_USER_PROFILE.email,
     bloodGroup: 'O+',
     qualification: 'Graduate',
     presentAddress: '14, Gulmohar Lane, South Delhi (Sample Address)',
@@ -780,6 +789,119 @@ export const DEMO_APPLICATION: ApplicationRecord = {
     rtoName: 'Sheikh Sarai Zonal Office',
   }),
 };
+
+export const DEMO_APPLICATIONS: ApplicationRecord[] = [
+  DEMO_APPLICATION,
+  {
+    id: 'app-demo-5204',
+    referenceNumber: 'DE-DEMO-2026-5204',
+    serviceId: 'change-address',
+    serviceName: 'Change of Address on Driving Licence',
+    category: 'address',
+    stateCode: 'DL',
+    stateName: 'Delhi (NCT)',
+    rtoCode: 'DL-01',
+    rtoName: 'Mall Road Zonal Office',
+    status: 'Action Required (Demo)',
+    isDemo: true,
+    currentWizardStep: 8,
+    createdAt: '2026-12-10',
+    updatedAt: '2026-12-20',
+    formData: {
+      ...DEMO_APPLICATION.formData,
+      presentAddress: '8B, Model Town Enclave, North Delhi (Sample Address)',
+      city: 'New Delhi',
+      pincode: '110009',
+      vehicleClasses: ['MCWG', 'LMV'],
+      existingLicenceNumber: 'DL03-2023-0041298',
+      existingLicenceExpiry: '2043-05-14',
+      changeReason: 'Relocated within Delhi NCT (Sample)',
+    },
+    stages: buildJourneyStages('address', {
+      stateName: 'Delhi (NCT)',
+      rtoName: 'Mall Road Zonal Office',
+    }).map((st, idx) =>
+      idx < 2
+        ? { ...st, status: 'Completed' as const, lastUpdated: idx === 0 ? '10 Dec 2026' : '11 Dec 2026' }
+        : idx === 2
+        ? {
+            ...st,
+            status: 'Action Required' as const,
+            lastUpdated: '20 Dec 2026',
+            nextAction: 'Re-upload a clear combined front & back PDF of your updated address proof.',
+          }
+        : st
+    ),
+  },
+  {
+    id: 'app-demo-6011',
+    referenceNumber: 'DE-DRAFT-DEMO-6011',
+    serviceId: 'dl-renewal',
+    serviceName: 'Driving Licence Renewal',
+    category: 'renewal',
+    stateCode: 'DL',
+    stateName: 'Delhi (NCT)',
+    rtoCode: 'DL-10',
+    rtoName: 'Raja Garden Zonal Office',
+    status: 'Draft',
+    isDemo: true,
+    currentWizardStep: 3,
+    createdAt: '2026-12-15',
+    updatedAt: '2026-12-21',
+    formData: {
+      ...DEMO_APPLICATION.formData,
+      vehicleClasses: ['LMV'],
+      existingLicenceNumber: 'DL10-2006-0019284',
+      existingLicenceExpiry: '2027-01-30',
+      changeReason: 'Upcoming expiry reminder (Sample Draft)',
+      selfDeclarationAccepted: false,
+    },
+    stages: buildJourneyStages('renewal', {
+      stateName: 'Delhi (NCT)',
+      rtoName: 'Raja Garden Zonal Office',
+      isContactless: true,
+    }).map((st, idx) =>
+      idx === 0
+        ? { ...st, status: 'Completed' as const, lastUpdated: '15 Dec 2026' }
+        : idx === 1
+        ? { ...st, status: 'In Progress' as const, lastUpdated: '21 Dec 2026' }
+        : st
+    ),
+  },
+  {
+    id: 'app-demo-3109',
+    referenceNumber: 'DE-DEMO-2026-3109',
+    serviceId: 'new-ll',
+    serviceName: 'New Learner’s Licence',
+    category: 'learners',
+    stateCode: 'DL',
+    stateName: 'Delhi (NCT)',
+    rtoCode: 'DL-03',
+    rtoName: 'Sheikh Sarai Zonal Office',
+    status: 'Completed (Demo)',
+    isDemo: true,
+    currentWizardStep: 8,
+    createdAt: '2026-10-02',
+    updatedAt: '2026-10-16',
+    formData: {
+      ...DEMO_APPLICATION.formData,
+      existingLicenceNumber: '',
+      existingLicenceExpiry: '',
+      vehicleClasses: ['MCWG', 'LMV'],
+    },
+    stages: buildJourneyStages('learners', {
+      isDemo: true,
+      stateName: 'Delhi (NCT)',
+      rtoName: 'Sheikh Sarai Zonal Office',
+      isContactless: true,
+    }).map((st, idx) => ({
+      ...st,
+      status: 'Completed' as const,
+      lastUpdated: ['02 Oct 2026', '03 Oct 2026', '05 Oct 2026', '06 Oct 2026', '12 Oct 2026', '16 Oct 2026'][idx] || '16 Oct 2026',
+      nextAction: idx === 5 ? 'Eligible to apply for Permanent DL after 30 days (completed).' : 'Completed',
+    })),
+  },
+];
 
 export const DEMO_DOCUMENTS: DocumentItem[] = [
   {
@@ -866,6 +988,73 @@ export const DEMO_DOCUMENTS: DocumentItem[] = [
     maxSizeLabel: '500 KB max',
     status: 'Not Uploaded',
     preparationTip: 'Download the latest official Form 1 / 1A template from Parivahan before uploading.',
+  },
+  {
+    id: 'doc-demo-6',
+    applicationId: 'app-demo-5204',
+    category: 'Address',
+    title: 'Updated Address Proof (North Delhi)',
+    description: 'Aadhaar card, Passport, Voter ID, or registered rental agreement showing your new address.',
+    simpleDescription: 'A clear copy showing your new home address.',
+    required: true,
+    acceptedFormats: ['PDF', 'JPG', 'PNG'],
+    maxSizeLabel: '500 KB max',
+    status: 'Action Required',
+    fileName: 'sample_new_address_blurry.jpg',
+    fileSize: '612 KB',
+    fileType: 'image/jpeg',
+    uploadedAt: '14 Dec 2026',
+    reviewerNote: 'Sample demo feedback: Address line appears slightly cropped and file exceeds 500 KB. Re-upload both sides in one PDF.',
+    preparationTip: 'Keep all four corners inside frame and scan at 150 DPI.',
+  },
+  {
+    id: 'doc-demo-7',
+    applicationId: 'app-demo-5204',
+    category: 'Existing Licence',
+    title: 'Existing Driving Licence Copy',
+    description: 'Front and back scan of your current valid Driving Licence card.',
+    simpleDescription: 'A clear photo of both sides of your current licence.',
+    required: true,
+    acceptedFormats: ['PDF', 'JPG'],
+    maxSizeLabel: '500 KB max',
+    status: 'Uploaded',
+    fileName: 'sample_existing_dl_card.pdf',
+    fileSize: '214 KB',
+    fileType: 'application/pdf',
+    uploadedAt: '11 Dec 2026',
+    reviewerNote: 'Sample demo record: Attached cleanly for change-of-address review.',
+    preparationTip: 'Ensure the DL number and expiry date are legible.',
+  },
+  {
+    id: 'doc-demo-8',
+    applicationId: 'app-demo-3109',
+    category: 'Identity & Age',
+    title: 'Learner’s Licence Age & Address Proof',
+    description: 'Verified passport / Aadhaar document submitted with your completed Learner’s Licence.',
+    simpleDescription: 'Document used for your completed Learner’s Licence.',
+    required: true,
+    acceptedFormats: ['PDF', 'JPG'],
+    maxSizeLabel: '500 KB max',
+    status: 'Accepted',
+    fileName: 'sample_ll_id_proof.pdf',
+    fileSize: '295 KB',
+    fileType: 'application/pdf',
+    uploadedAt: '05 Oct 2026',
+    reviewerNote: 'Sample demo record: Accepted for completed Learner’s Licence application.',
+    preparationTip: 'Keep a backup copy for your permanent driving test visit.',
+  },
+  {
+    id: 'doc-demo-9',
+    applicationId: 'app-demo-6011',
+    category: 'Medical Declaration',
+    title: 'Form 1A Medical Certificate (Draft)',
+    description: 'Required when renewing a licence for applicants aged 40+ or commercial licence classes.',
+    simpleDescription: 'Doctor-signed fitness form needed for renewal if you are 40 or older.',
+    required: true,
+    acceptedFormats: ['PDF', 'JPG'],
+    maxSizeLabel: '500 KB max',
+    status: 'Not Uploaded',
+    preparationTip: 'Get Form 1A signed by a registered medical practitioner before uploading.',
   },
 ];
 
@@ -963,6 +1152,36 @@ export const DEMO_PAYMENTS: PaymentRecord[] = [
       { id: 'f4', label: 'Attempted Combined Driving Licence Fee', statutoryRef: 'CMVR Rule 32 (Indicative)', amount: 1000 },
     ],
   },
+  {
+    id: 'pay-demo-3',
+    applicationId: 'app-demo-5204',
+    referenceNumber: 'DEMO-RCPT-90218',
+    status: 'Pending',
+    date: '20 Dec 2026',
+    method: 'Debit Card (Demo Simulation)',
+    totalAmount: 400,
+    isDemo: true,
+    note: 'Sample pending settlement — check bank confirmation before attempting a retry.',
+    items: [
+      { id: 'f5', label: 'Change of Address Statutory Fee', statutoryRef: 'CMVR Rule 32 (Indicative)', amount: 200 },
+      { id: 'f6', label: 'Smart Card Reprint Charge', statutoryRef: 'State-specific indicative', amount: 200 },
+    ],
+  },
+  {
+    id: 'pay-demo-4',
+    applicationId: 'app-demo-3109',
+    referenceNumber: 'DEMO-RCPT-61209',
+    status: 'Successful',
+    date: '06 Oct 2026',
+    method: 'UPI (Demo Simulation)',
+    totalAmount: 350,
+    isDemo: true,
+    note: 'Sample completed Learner’s Licence fee receipt (MCWG + LMV) — demonstration record only.',
+    items: [
+      { id: 'f7', label: 'Learner’s Licence Fee (MCWG + LMV)', statutoryRef: 'CMVR Rule 32 (Indicative)', amount: 300 },
+      { id: 'f8', label: 'Knowledge Test Fee', statutoryRef: 'State-specific indicative', amount: 50 },
+    ],
+  },
 ];
 
 export const DEMO_APPOINTMENTS: AppointmentRecord[] = [
@@ -983,6 +1202,23 @@ export const DEMO_APPOINTMENTS: AppointmentRecord[] = [
       'Road-worthy test vehicle with valid RC, Insurance, and PUC',
       'L-plate displayed clearly on front and rear of the vehicle',
       'Arrive 20–30 minutes before your assigned slot',
+    ],
+  },
+  {
+    id: 'apt-demo-2',
+    applicationId: 'app-demo-3109',
+    purpose: 'Learner’s Licence Knowledge Test & Biometrics',
+    rtoCode: 'DL-03',
+    rtoName: 'Sheikh Sarai Zonal Office',
+    date: '2026-10-12',
+    timeSlot: '09:30 AM – 10:30 AM',
+    status: 'Completed',
+    bookingRef: 'DEMO-SLOT-2841',
+    isDemo: true,
+    checklist: [
+      'Completed Aadhaar e-KYC identity verification',
+      'Reviewed mandatory road signs and safety signals',
+      'Passed sample knowledge test (simulated record)',
     ],
   },
 ];

@@ -27,6 +27,7 @@ import {
 import {
   DEFAULT_USER_DOCUMENT_TEMPLATE,
   DEMO_APPLICATION,
+  DEMO_APPLICATIONS,
   DEMO_APPLICATION_ID,
   DEMO_APPOINTMENTS,
   DEMO_DOCUMENTS,
@@ -42,10 +43,12 @@ import type {
   ApplicationRecord,
   DocumentItem,
   DocumentStatus,
+  NotificationPreferences,
   PageId,
   PaymentRecord,
   ServiceCategory,
   ToastMessage,
+  TourStatus,
   UserProfile,
 } from '../types/driveease';
 
@@ -53,6 +56,7 @@ export type TourPhase = 'idle' | 'welcome' | 'spotlight' | 'complete';
 
 interface WorkspaceState {
   hasCompletedTour: boolean;
+  tourStatus: TourStatus;
   simpleMode: boolean;
   isDemoMode: boolean;
   selectedStateCode: string;
@@ -63,7 +67,9 @@ interface WorkspaceState {
   appointments: AppointmentRecord[];
   activeApplicationId: string | null;
   demoCompletedOverride?: number | null;
+  demoStageOverrides: Record<string, number>;
   userProfile: UserProfile;
+  notificationPrefs: NotificationPreferences;
 }
 
 const STORAGE_KEY = 'driveease_workspace_v1';
@@ -76,9 +82,17 @@ const DEFAULT_PROFILE: UserProfile = {
   defaultRtoCode: 'DL-03',
 };
 
+const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  applicationUpdates: true,
+  documentAlerts: true,
+  appointmentReminders: true,
+  paymentReceipts: true,
+};
+
 function createEmptyState(): WorkspaceState {
   return {
     hasCompletedTour: false,
+    tourStatus: 'welcome',
     simpleMode: false,
     isDemoMode: false,
     selectedStateCode: 'DL',
@@ -89,7 +103,9 @@ function createEmptyState(): WorkspaceState {
     appointments: [],
     activeApplicationId: null,
     demoCompletedOverride: null,
+    demoStageOverrides: {},
     userProfile: DEFAULT_PROFILE,
+    notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   };
 }
 
@@ -121,8 +137,24 @@ function loadGuestState(): WorkspaceState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
+      const completed = Boolean(parsed.hasCompletedTour);
+      const legacyOverride =
+        typeof parsed.demoCompletedOverride === 'number' ? parsed.demoCompletedOverride : null;
+      const stageOverrides =
+        parsed.demoStageOverrides && typeof parsed.demoStageOverrides === 'object'
+          ? { ...parsed.demoStageOverrides }
+          : {};
+      if (legacyOverride !== null && stageOverrides[DEMO_APPLICATION_ID] === undefined) {
+        stageOverrides[DEMO_APPLICATION_ID] = legacyOverride;
+      }
       return {
-        hasCompletedTour: Boolean(parsed.hasCompletedTour),
+        hasCompletedTour: completed,
+        tourStatus:
+          parsed.tourStatus === 'completed' || parsed.tourStatus === 'skipped'
+            ? parsed.tourStatus
+            : completed
+            ? 'completed'
+            : 'welcome',
         simpleMode: Boolean(parsed.simpleMode),
         isDemoMode: parsed.isDemoMode ?? IS_FILE_PROTOCOL,
         selectedStateCode: parsed.selectedStateCode || 'DL',
@@ -132,8 +164,12 @@ function loadGuestState(): WorkspaceState {
         payments: Array.isArray(parsed.payments) ? parsed.payments : [],
         appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
         activeApplicationId: parsed.activeApplicationId ?? null,
-        demoCompletedOverride: typeof parsed.demoCompletedOverride === 'number' ? parsed.demoCompletedOverride : null,
+        demoCompletedOverride: legacyOverride,
+        demoStageOverrides: stageOverrides,
         userProfile: parsed.userProfile ? { ...DEFAULT_PROFILE, ...parsed.userProfile } : DEFAULT_PROFILE,
+        notificationPrefs: parsed.notificationPrefs
+          ? { ...DEFAULT_NOTIFICATION_PREFS, ...parsed.notificationPrefs }
+          : DEFAULT_NOTIFICATION_PREFS,
       };
     }
   } catch {
@@ -188,9 +224,12 @@ interface AppContextValue {
   setStateAndRto: (stateCode: string, rtoCode?: string) => void;
   userProfile: UserProfile;
   updateUserProfile: (patch: Partial<UserProfile>) => void;
+  notificationPrefs: NotificationPreferences;
+  updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
 
   // Tour
   hasCompletedTour: boolean;
+  tourStatus: TourStatus;
   tourPhase: TourPhase;
   tourStepIndex: number;
   startTour: () => void;
@@ -261,6 +300,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tourPhase, setTourPhase] = useState<TourPhase>('idle');
   const [tourStepIndex, setTourStepIndex] = useState(0);
   const tourInitializedRef = useRef(false);
+  const preTourScrollRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const preTourPageRef = useRef<PageId>('home');
 
   const remoteAppIdsRef = useRef<Set<string>>(new Set());
   const remoteDocIdsRef = useRef<Set<string>>(new Set());
@@ -329,6 +370,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tourInitializedRef.current = true;
           if (!profile.hasCompletedTour) {
             setTourPhase('welcome');
+          } else {
+            setTourPhase('idle');
           }
         }
       } catch (err) {
@@ -501,73 +544,99 @@ export function AppProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  // Tour controls
-  const startTour = useCallback(() => {
-    setTourStepIndex(0);
-    setCurrentPage(TOUR_STEPS[0].page);
-    setTourPhase('spotlight');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const syncHash = useCallback((page: PageId) => {
+    try {
+      if (window.location.hash !== `#${page}`) {
+        window.location.hash = `#${page}`;
+      }
+    } catch {
+      // Ignore hash errors
+    }
   }, []);
 
-  const persistTourDone = useCallback(() => {
-    setPersisted((prev) => ({ ...prev, hasCompletedTour: true }));
-    if (user) {
-      void updateUserProfileDoc(user.uid, { hasCompletedTour: true }).catch((err) => {
-        reportWriteError(err, 'Could not sync tour completion');
-      });
-    }
-  }, [user, reportWriteError]);
+  // Tour controls — explicit, side-effect-free state updates
+  const startTour = useCallback(() => {
+    preTourScrollRef.current = { x: window.scrollX || 0, y: window.scrollY || 0 };
+    preTourPageRef.current = currentPage;
+    setTourStepIndex(0);
+    setCurrentPage(TOUR_STEPS[0].page);
+    syncHash(TOUR_STEPS[0].page);
+    setTourPhase('spotlight');
+    setPersisted((prev) => ({ ...prev, tourStatus: 'active' }));
+  }, [currentPage, syncHash]);
+
+  const persistTourDone = useCallback(
+    (status: 'completed' | 'skipped') => {
+      setPersisted((prev) => ({ ...prev, hasCompletedTour: true, tourStatus: status }));
+      if (user) {
+        void updateUserProfileDoc(user.uid, { hasCompletedTour: true }).catch((err) => {
+          reportWriteError(err, 'Could not sync tour completion');
+        });
+      }
+    },
+    [user, reportWriteError]
+  );
 
   const skipTour = useCallback(() => {
     setTourPhase('idle');
-    persistTourDone();
+    setTourStepIndex(0);
+    setCurrentPage('home');
+    syncHash('home');
+    persistTourDone('skipped');
+    window.setTimeout(() => {
+      window.scrollTo({ top: preTourScrollRef.current.y, left: preTourScrollRef.current.x, behavior: 'auto' });
+    }, 0);
     pushToast({
       title: 'Tour skipped',
       description: 'You can replay the guided tour anytime from Help & Support or Settings.',
       tone: 'info',
     });
-  }, [persistTourDone, pushToast]);
+  }, [persistTourDone, pushToast, syncHash]);
 
   const nextTourStep = useCallback(() => {
-    setTourStepIndex((idx) => {
-      const next = idx + 1;
-      if (next >= TOUR_STEPS.length) {
-        setTourPhase('complete');
-        return idx;
-      }
-      setCurrentPage(TOUR_STEPS[next].page);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return next;
-    });
-  }, []);
+    const next = tourStepIndex + 1;
+    if (next >= TOUR_STEPS.length) {
+      setTourPhase('complete');
+      return;
+    }
+    const nextPage = TOUR_STEPS[next].page;
+    setTourStepIndex(next);
+    setCurrentPage(nextPage);
+    syncHash(nextPage);
+  }, [tourStepIndex, syncHash]);
 
   const prevTourStep = useCallback(() => {
-    setTourStepIndex((idx) => {
-      const prev = Math.max(0, idx - 1);
-      setCurrentPage(TOUR_STEPS[prev].page);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return prev;
-    });
-  }, []);
+    const prev = Math.max(0, tourStepIndex - 1);
+    const prevPage = TOUR_STEPS[prev].page;
+    setTourStepIndex(prev);
+    setCurrentPage(prevPage);
+    syncHash(prevPage);
+  }, [tourStepIndex, syncHash]);
 
   const finishTour = useCallback(() => {
     setTourPhase('idle');
-    setCurrentPage('home');
-    persistTourDone();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    pushToast({
-      title: 'Welcome to DriveEase',
-      description: 'Explore services or toggle Demo Workspace to try a sample application.',
-      tone: 'success',
-    });
-  }, [persistTourDone, pushToast]);
-
-  const replayTour = useCallback(() => {
     setTourStepIndex(0);
     setCurrentPage('home');
+    syncHash('home');
+    persistTourDone('completed');
+    window.setTimeout(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }, 0);
+    pushToast({
+      title: 'Welcome to DriveEase',
+      description: 'Explore services or use Demo Workspace to test connected sample applications.',
+      tone: 'success',
+    });
+  }, [persistTourDone, pushToast, syncHash]);
+
+  const replayTour = useCallback(() => {
+    preTourScrollRef.current = { x: window.scrollX || 0, y: window.scrollY || 0 };
+    preTourPageRef.current = currentPage;
+    setTourStepIndex(0);
+    setCurrentPage('home');
+    syncHash('home');
     setTourPhase('welcome');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [currentPage, syncHash]);
 
   // Preferences
   const setSimpleMode = useCallback(
@@ -654,24 +723,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [persisted.userProfile, user, reportWriteError, pushToast]
   );
 
-  // Derived data combining user records + optional demo records + volatile preview URLs
+  const updateNotificationPrefs = useCallback(
+    (patch: Partial<NotificationPreferences>) => {
+      setPersisted((prev) => ({
+        ...prev,
+        notificationPrefs: { ...prev.notificationPrefs, ...patch },
+      }));
+      pushToast({ title: 'Notification preference updated (local)', tone: 'info' });
+    },
+    [pushToast]
+  );
+
+  // Derived data combining user records + connected demo records + volatile preview URLs
   const allApplications = useMemo(() => {
-    const demoOverride = persisted.demoCompletedOverride;
-    const demoApp =
-      typeof demoOverride === 'number'
-        ? {
-            ...DEMO_APPLICATION,
-            stages: DEMO_APPLICATION.stages.map((st, idx) =>
-              idx < demoOverride
-                ? { ...st, status: 'Completed' as const, lastUpdated: 'Simulated' }
-                : idx === demoOverride
-                ? { ...st, status: 'In Progress' as const, lastUpdated: 'Current step (Demo)' }
-                : { ...st, status: 'Not Started' as const, lastUpdated: undefined }
-            ),
-          }
-        : DEMO_APPLICATION;
-    return persisted.isDemoMode ? [demoApp, ...persisted.applications] : persisted.applications;
-  }, [persisted.isDemoMode, persisted.applications, persisted.demoCompletedOverride]);
+    const overrides = persisted.demoStageOverrides || {};
+    const demoApps = DEMO_APPLICATIONS.map((baseApp) => {
+      const overrideCount = overrides[baseApp.id];
+      if (typeof overrideCount !== 'number') return baseApp;
+      const stages = baseApp.stages.map((st, idx) =>
+        idx < overrideCount
+          ? { ...st, status: 'Completed' as const, lastUpdated: st.lastUpdated || 'Simulated' }
+          : idx === overrideCount
+          ? { ...st, status: 'In Progress' as const, lastUpdated: 'Current step (Demo)' }
+          : { ...st, status: 'Not Started' as const, lastUpdated: undefined }
+      );
+      const isComplete = overrideCount >= baseApp.stages.length;
+      return {
+        ...baseApp,
+        status: isComplete ? ('Completed (Demo)' as const) : baseApp.status,
+        stages,
+      };
+    });
+    return persisted.isDemoMode ? [...demoApps, ...persisted.applications] : persisted.applications;
+  }, [persisted.isDemoMode, persisted.applications, persisted.demoStageOverrides]);
 
   const allDocuments = useMemo(() => {
     const hydrate = (d: DocumentItem): DocumentItem =>
@@ -1214,14 +1298,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const advanceDemoStage = useCallback(
     (applicationId: string) => {
-      if (applicationId === DEMO_APPLICATION_ID) {
-        const maxLen = DEMO_APPLICATION.stages.length;
+      const demoApp = DEMO_APPLICATIONS.find((a) => a.id === applicationId);
+      if (demoApp) {
+        const maxLen = demoApp.stages.length;
         setPersisted((prev) => {
+          const prevOverrides = prev.demoStageOverrides || {};
           const currentDone =
-            typeof prev.demoCompletedOverride === 'number'
-              ? prev.demoCompletedOverride
-              : DEMO_APPLICATION.stages.filter((s) => s.status === 'Completed').length;
-          return { ...prev, demoCompletedOverride: Math.min(maxLen, currentDone + 1) };
+            typeof prevOverrides[applicationId] === 'number'
+              ? prevOverrides[applicationId]
+              : demoApp.stages.filter((s) => s.status === 'Completed').length;
+          return {
+            ...prev,
+            demoCompletedOverride:
+              applicationId === DEMO_APPLICATION_ID
+                ? Math.min(maxLen, currentDone + 1)
+                : prev.demoCompletedOverride,
+            demoStageOverrides: {
+              ...prevOverrides,
+              [applicationId]: Math.min(maxLen, currentDone + 1),
+            },
+          };
         });
         pushToast({
           title: 'Demo stage advanced',
@@ -1271,8 +1367,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const resetDemoJourney = useCallback(
     (applicationId: string) => {
-      if (applicationId === DEMO_APPLICATION_ID) {
-        setPersisted((prev) => ({ ...prev, demoCompletedOverride: null }));
+      const demoApp = DEMO_APPLICATIONS.find((a) => a.id === applicationId);
+      if (demoApp) {
+        setPersisted((prev) => {
+          const nextOverrides = { ...(prev.demoStageOverrides || {}) };
+          delete nextOverrides[applicationId];
+          return {
+            ...prev,
+            demoCompletedOverride:
+              applicationId === DEMO_APPLICATION_ID ? null : prev.demoCompletedOverride,
+            demoStageOverrides: nextOverrides,
+          };
+        });
         pushToast({ title: 'Demo timeline reset to default sample state', tone: 'info' });
         return;
       }
@@ -1357,7 +1463,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setStateAndRto,
     userProfile: persisted.userProfile,
     updateUserProfile,
+    notificationPrefs: persisted.notificationPrefs,
+    updateNotificationPrefs,
     hasCompletedTour: persisted.hasCompletedTour,
+    tourStatus: persisted.tourStatus,
     tourPhase,
     tourStepIndex,
     startTour,

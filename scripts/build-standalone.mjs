@@ -83,9 +83,17 @@ async function buildStandalone() {
     fs.rmSync(ASSETS_OUT, { recursive: true, force: true });
   }
 
-  // Safely escape closing tags so inline HTML parsing can never break
-  jsCode = jsCode.replace(/<\/script/gi, '<\\/script');
-  cssCode = cssCode.replace(/<\/style/gi, '<\\/style');
+  // Safely escape closing tags and HTML5-disallowed control characters
+  // (e.g. Firebase's minified "\u0001", "\u0010", "\u0011" literals)
+  // so inline HTML parsing (parse5 / browsers) never fails.
+  const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+  jsCode = jsCode
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/<!--/g, '<\\!--')
+    .replace(CONTROL_CHAR_RE, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  cssCode = cssCode
+    .replace(/<\/style/gi, '<\\/style')
+    .replace(CONTROL_CHAR_RE, (ch) => `\\${ch.charCodeAt(0).toString(16)} `);
 
   const html = `<!doctype html>
 <html lang="en">

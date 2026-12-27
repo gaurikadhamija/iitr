@@ -126,7 +126,7 @@ export interface AppointmentRecord {
   rtoName: string;
   date: string;
   timeSlot: string;
-  status: 'Confirmed' | 'Pending Slot' | 'Rescheduled' | 'Cancelled';
+  status: 'Confirmed' | 'Pending Slot' | 'Rescheduled' | 'Cancelled' | 'Completed';
   bookingRef: string;
   isDemo: boolean;
   checklist: string[];
@@ -175,7 +175,13 @@ export interface ApplicationRecord {
   stateName: string;
   rtoCode: string;
   rtoName: string;
-  status: 'Draft' | 'Submitted (Prototype)' | 'In Review (Demo)' | 'Action Required (Demo)' | 'Awaiting Test (Demo)';
+  status:
+    | 'Draft'
+    | 'Submitted (Prototype)'
+    | 'In Review (Demo)'
+    | 'Action Required (Demo)'
+    | 'Awaiting Test (Demo)'
+    | 'Completed (Demo)';
   isDemo: boolean;
   currentWizardStep: number;
   createdAt: string;
@@ -209,6 +215,15 @@ export interface UserProfile {
   defaultStateCode: string;
   defaultRtoCode: string;
 }
+
+export interface NotificationPreferences {
+  applicationUpdates: boolean;
+  documentAlerts: boolean;
+  appointmentReminders: boolean;
+  paymentReceipts: boolean;
+}
+
+export type TourStatus = 'welcome' | 'active' | 'completed' | 'skipped';
 
 export interface ToastMessage {
   id: string;
