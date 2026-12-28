@@ -20,6 +20,8 @@ import { StatusIndicator } from '../components/ui/StatusIndicator';
 import { TiltCard } from '../components/ui/TiltCard';
 import { AuthPromptCard, DataErrorBanner } from '../components/auth/AuthPromptCard';
 import { DashboardSkeleton } from '../components/ui/SkeletonCards';
+import { DocumentReadinessPanel } from '../components/documents/DocumentReadinessPanel';
+import { RecoveryBanner } from '../components/recovery/RecoveryBanner';
 
 const PATH_FINDER_OPTIONS = [
   {
@@ -74,6 +76,10 @@ export function HomePage() {
     isDataLoading,
     dataError,
     retryLoadData,
+    interruptedDraft,
+    dismissInterruptedNotice,
+    resumeApplication,
+    getReadinessForApplication,
   } = useApp();
 
   const [selectedPathId, setSelectedPathId] = useState(PATH_FINDER_OPTIONS[0].id);
@@ -153,6 +159,14 @@ export function HomePage() {
   return (
     <div className="space-y-12 lg:space-y-14">
       {dataError && <DataErrorBanner message={dataError} onRetry={() => void retryLoadData()} />}
+
+      {interruptedDraft && (
+        <RecoveryBanner
+          application={interruptedDraft}
+          onResume={() => resumeApplication(interruptedDraft.id)}
+          onDismiss={dismissInterruptedNotice}
+        />
+      )}
 
       {authReady && !user && (
         <AuthPromptCard
@@ -613,21 +627,37 @@ export function HomePage() {
                   </div>
                 </div>
 
+                <DocumentReadinessPanel
+                  summary={getReadinessForApplication(activeApplication.id)}
+                  serviceName={activeApplication.serviceName}
+                  compact
+                  actionLabel={
+                    activeApplication.status === 'Draft' ? 'Open Checklist' : 'Review Documents'
+                  }
+                  onActionClick={() => navigate('documents', { applicationId: activeApplication.id })}
+                />
+
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <button
                     onClick={() =>
-                      navigate(activeApplication.status === 'Draft' ? 'apply' : 'journey', {
-                        applicationId: activeApplication.id,
-                        serviceId: activeApplication.serviceId,
-                      })
+                      activeApplication.status === 'Draft'
+                        ? resumeApplication(activeApplication.id)
+                        : navigate('journey', {
+                            applicationId: activeApplication.id,
+                            serviceId: activeApplication.serviceId,
+                          })
                     }
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
                   >
-                    <span>{activeApplication.status === 'Draft' ? 'Resume Draft' : 'Open Licence Journey'}</span>
+                    <span>
+                      {activeApplication.status === 'Draft'
+                        ? 'Resume Application'
+                        : 'Open Licence Journey'}
+                    </span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <button
-                    onClick={() => navigate('documents')}
+                    onClick={() => navigate('documents', { applicationId: activeApplication.id })}
                     className="px-4 py-2.5 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
                   >
                     Check Documents

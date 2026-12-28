@@ -9,7 +9,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.resolve(ROOT, '.standalone-build');
-const ASSETS_OUT = path.resolve(ROOT, 'standalone-assets');
+const STANDALONE_DIR = path.resolve(ROOT, 'standalone');
+const ASSETS_OUT = path.resolve(STANDALONE_DIR, 'standalone-assets');
 
 async function buildStandalone() {
   console.log('Building standalone file:// compatible DriveEase bundle...');
@@ -17,8 +18,8 @@ async function buildStandalone() {
   process.env.BABEL_ENV = 'production';
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
-  fs.rmSync(ASSETS_OUT, { recursive: true, force: true });
-  fs.mkdirSync(ASSETS_OUT, { recursive: true });
+  fs.rmSync(STANDALONE_DIR, { recursive: true, force: true });
+  fs.mkdirSync(STANDALONE_DIR, { recursive: true });
 
   await build({
     configFile: false,
@@ -71,16 +72,12 @@ async function buildStandalone() {
   let jsCode = fs.readFileSync(jsPath, 'utf8');
   let cssCode = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, 'utf8') : '';
 
-  // Copy emitted image assets into root ./standalone-assets/ only if any were emitted un-inlined
+  // Copy emitted image assets into standalone/standalone-assets/ only if any were emitted un-inlined
   if (fs.existsSync(builtAssetsDir)) {
     const files = fs.readdirSync(builtAssetsDir);
     if (files.length > 0) {
       fs.cpSync(builtAssetsDir, ASSETS_OUT, { recursive: true, force: true });
-    } else {
-      fs.rmSync(ASSETS_OUT, { recursive: true, force: true });
     }
-  } else {
-    fs.rmSync(ASSETS_OUT, { recursive: true, force: true });
   }
 
   // Safely escape closing tags and HTML5-disallowed control characters
@@ -118,12 +115,14 @@ async function buildStandalone() {
 </html>
 `;
 
-  fs.writeFileSync(path.resolve(ROOT, 'index.html'), html, 'utf8');
+  const outHtmlPath = path.resolve(STANDALONE_DIR, 'DriveEase-standalone.html');
+  fs.writeFileSync(outHtmlPath, html, 'utf8');
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
 
   const sizeMb = (Buffer.byteLength(html, 'utf8') / (1024 * 1024)).toFixed(2);
   const assetsList = fs.existsSync(ASSETS_OUT) ? fs.readdirSync(ASSETS_OUT) : [];
-  console.log(`Generated standalone /index.html (${sizeMb} MB) with ${assetsList.length} assets in /standalone-assets/.`);
+  console.log(`Generated standalone/DriveEase-standalone.html (${sizeMb} MB) with ${assetsList.length} external assets.`);
+  console.log('Root /index.html was kept clean as the standard Vite entry point.');
 }
 
 buildStandalone().catch((err) => {

@@ -1,24 +1,14 @@
 import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import {
-  AlertCircle,
-  Eye,
-  FileText,
-  Info,
-  PlayCircle,
-  RefreshCw,
-  ScanLine,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+import { FileText, Info, PlayCircle, X } from 'lucide-react';
 import { ASSET_PATHS } from '../data/officialData';
 import { useApp } from '../context/AppContext';
 import type { DocumentItem, DocumentStatus } from '../types/driveease';
+import { computeDocumentReadiness } from '../lib/documentReadiness';
 import { SafeImage } from '../components/ui/SafeImage';
-import { StatusIndicator } from '../components/ui/StatusIndicator';
 import { AuthPromptCard, DataErrorBanner } from '../components/auth/AuthPromptCard';
 import { CardListSkeleton } from '../components/ui/SkeletonCards';
+import { DocumentReadinessPanel } from '../components/documents/DocumentReadinessPanel';
+import { SmartDocumentCard } from '../components/documents/SmartDocumentCard';
 
 const STATUS_FILTERS: ('All' | DocumentStatus)[] = [
   'All',
@@ -36,7 +26,9 @@ export function DocumentCentrePage() {
     activeApplication,
     setActiveApplicationId,
     updateDocumentUpload,
+    recordDocumentFailure,
     removeDocumentUpload,
+    resumeApplication,
     simpleMode,
     isDemoMode,
     setDemoMode,
@@ -61,6 +53,8 @@ export function DocumentCentrePage() {
     return allDocuments;
   }, [allDocuments, activeApplication, scope]);
 
+  const readinessSummary = useMemo(() => computeDocumentReadiness(scopedDocs), [scopedDocs]);
+
   const visibleDocs = useMemo(
     () => (statusFilter === 'All' ? scopedDocs : scopedDocs.filter((d) => d.status === statusFilter)),
     [scopedDocs, statusFilter]
@@ -78,55 +72,24 @@ export function DocumentCentrePage() {
   const runSimulatedScan = (doc: DocumentItem) => {
     setUploadingId(doc.id);
     setUploadProgress(18);
-    window.setTimeout(() => setUploadProgress(56), 420);
-    window.setTimeout(() => setUploadProgress(88), 900);
+    window.setTimeout(() => setUploadProgress(56), 380);
+    window.setTimeout(() => setUploadProgress(88), 780);
     window.setTimeout(() => {
       setUploadProgress(100);
+      const isSmallSpec = doc.id.includes('photo') || doc.id.includes('sig');
       updateDocumentUpload(doc.id, doc.applicationId, {
-        fileName: `sample_${doc.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.pdf`,
-        fileSize: '42 KB',
-        fileType: 'application/pdf',
+        fileName: `sample_${doc.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.${isSmallSpec ? 'jpg' : 'pdf'}`,
+        fileSize: isSmallSpec ? '18 KB' : '142 KB',
+        fileSizeBytes: isSmallSpec ? 18 * 1024 : 142 * 1024,
+        fileType: isSmallSpec ? 'image/jpeg' : 'application/pdf',
+        fileHash: `demo-${doc.id}`,
+        validationState: 'valid',
       });
       window.setTimeout(() => {
         setUploadingId(null);
         setUploadProgress(0);
-      }, 280);
-    }, 1350);
-  };
-
-  const handleFileUpload = (doc: DocumentItem, file: File | null) => {
-    if (!file) return;
-    setUploadingId(doc.id);
-    setUploadProgress(22);
-
-    const sizeKb = Math.max(1, Math.round(file.size / 1024));
-    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
-
-    const finish = (previewUrl?: string) => {
-      setUploadProgress(74);
-      window.setTimeout(() => {
-        setUploadProgress(100);
-        updateDocumentUpload(doc.id, doc.applicationId, {
-          fileName: file.name,
-          fileSize: sizeLabel,
-          fileType: file.type || 'application/octet-stream',
-          previewUrl,
-        });
-        window.setTimeout(() => {
-          setUploadingId(null);
-          setUploadProgress(0);
-        }, 280);
-      }, 450);
-    };
-
-    if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = () => finish(typeof reader.result === 'string' ? reader.result : undefined);
-      reader.onerror = () => finish(undefined);
-      reader.readAsDataURL(file);
-    } else {
-      finish(undefined);
-    }
+      }, 260);
+    }, 1150);
   };
 
   return (
@@ -139,18 +102,28 @@ export function DocumentCentrePage() {
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
             {simpleMode
-              ? 'Check which papers you need, see photo tips, and preview files here safely.'
-              : 'Organise required proofs, watch live scanning upload feedback, check accepted formats, and resolve flagged items.'}
+              ? 'Check which papers you need, drag & drop files safely, and see right away if anything is missing.'
+              : 'Organise service-specific proofs, run smart client-side readiness checks, preview before confirming, and recover cleanly from any upload error.'}
           </p>
-          {!isDemoMode && allDocuments.length === 0 && (
-            <button
-              onClick={() => setDemoMode(true)}
-              className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
-            >
-              <PlayCircle className="h-4 w-4" aria-hidden="true" />
-              <span>Try with Sample Docs</span>
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            {!isDemoMode && allDocuments.length === 0 && (
+              <button
+                onClick={() => setDemoMode(true)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                <span>Try with Sample Docs</span>
+              </button>
+            )}
+            {activeApplication && activeApplication.status === 'Draft' && (
+              <button
+                onClick={() => resumeApplication(activeApplication.id)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span>Resume Draft Wizard</span>
+              </button>
+            )}
+          </div>
         </div>
         <div className="hidden lg:block lg:col-span-5 h-full min-h-[220px] bg-beige">
           <SafeImage
@@ -172,11 +145,29 @@ export function DocumentCentrePage() {
         />
       )}
 
+      {/* Smart Document Readiness Dashboard */}
+      {scopedDocs.length > 0 && (
+        <DocumentReadinessPanel
+          summary={readinessSummary}
+          serviceName={
+            scope === 'active' && activeApplication
+              ? activeApplication.serviceName
+              : 'All tracked applications'
+          }
+          onActionClick={
+            readinessSummary.isReadyForSubmission
+              ? undefined
+              : () => setStatusFilter(readinessSummary.invalidCount > 0 ? 'Action Required' : 'Not Uploaded')
+          }
+          actionLabel={readinessSummary.invalidCount > 0 ? 'Show Flagged Items' : 'Show Missing Docs'}
+        />
+      )}
+
       {/* Honest Verification Disclaimer */}
       <div className="rounded-xl bg-beige/65 border border-latte/45 px-4 py-3 flex items-start gap-2.5 text-xs text-espresso-muted leading-relaxed">
         <Info className="h-4 w-4 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
         <span>
-          Only document metadata (filename, size, type) is saved to your workspace — DriveEase never stores raw files publicly and never marks a document as officially verified. Uploads stay <strong className="text-espresso">Uploaded</strong>; official scrutiny happens on Parivahan / Sarathi.
+          Only document metadata (filename, size, type) is saved to your workspace — DriveEase never stores raw files publicly and never marks a document as officially verified. Local checks run strictly inside your browser; official scrutiny happens only on Parivahan / Sarathi.
         </span>
       </div>
 
@@ -215,7 +206,7 @@ export function DocumentCentrePage() {
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
-                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   statusFilter === st
                     ? 'bg-coffee text-cream-light'
                     : 'bg-cream-light text-espresso-muted border border-beige-deep/70 hover:bg-beige/60 hover:text-espresso'
@@ -228,7 +219,7 @@ export function DocumentCentrePage() {
         </div>
       )}
 
-      {/* 3D Layered Document Stack Cards */}
+      {/* Smart Document Checklist Cards */}
       {isDataLoading ? (
         <CardListSkeleton rows={3} />
       ) : allDocuments.length === 0 ? (
@@ -245,18 +236,18 @@ export function DocumentCentrePage() {
             Your document checklist appears once you start an application
           </h2>
           <p className="mt-2 text-sm text-espresso-muted max-w-md mx-auto leading-relaxed">
-            Start a guided draft to get a tailored checklist for your service, or switch on Demo Workspace to inspect sample uploaded documents and scanning animations.
+            Start a guided draft to get a service-specific readiness checklist, or switch on Demo Workspace to inspect sample uploaded documents and validation states.
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => navigate('apply')}
-              className="px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
+              className="px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors cursor-pointer"
             >
               Start Application
             </button>
             <button
               onClick={() => setDemoMode(true)}
-              className="px-5 py-2.5 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors"
+              className="px-5 py-2.5 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors cursor-pointer"
             >
               Load Sample Documents
             </button>
@@ -275,163 +266,33 @@ export function DocumentCentrePage() {
               setStatusFilter('All');
               setScope('all');
             }}
-            className="mt-5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors"
+            className="mt-5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors cursor-pointer"
           >
             Show All Documents
           </button>
         </div>
       ) : (
         <div className="space-y-4">
-          {visibleDocs.map((doc) => {
-            const isUploading = uploadingId === doc.id;
-            return (
-              <motion.div
-                layout
-                key={doc.id}
-                className="relative overflow-hidden rounded-[22px] bg-cream-light/95 border border-beige-deep/85 p-5 sm:p-6 doc-stack-card"
-              >
-                {/* Animated golden scan beam during upload */}
-                {isUploading && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-16 animate-scan-beam z-10"
-                    style={{
-                      background:
-                        'linear-gradient(180deg, transparent 0%, rgba(184,138,90,0.34) 50%, rgba(122,79,52,0.5) 100%)',
-                    }}
-                  />
-                )}
-
-                <div className="relative flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-                  <div className="flex items-start gap-4 min-w-0 flex-1">
-                    {/* 3D Layered mini thumbnail */}
-                    <div className="relative shrink-0">
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 translate-x-1 translate-y-1 rounded-xl bg-latte/45 border border-caramel/25"
-                      />
-                      <div className="relative h-14 w-14 rounded-xl bg-beige/90 border border-latte/70 overflow-hidden flex items-center justify-center shadow-warm-sm">
-                        {doc.previewUrl ? (
-                          <img
-                            src={doc.previewUrl}
-                            alt={doc.title}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <FileText className="h-6 w-6 text-coffee" aria-hidden="true" />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <h2 className="font-display text-xl font-semibold text-espresso">
-                          {doc.title}
-                        </h2>
-                        <StatusIndicator status={doc.status} />
-                      </div>
-                      <p className="text-xs text-espresso-soft mt-1">
-                        {doc.category} · {doc.required ? 'Required' : 'Optional'} · {doc.acceptedFormats.join(', ')} · {doc.maxSizeLabel}
-                      </p>
-                      <p className="text-sm text-espresso-muted mt-2 leading-relaxed">
-                        {simpleMode ? doc.simpleDescription : doc.description}
-                      </p>
-
-                      {doc.fileName && (
-                        <p className="mt-2.5 text-xs font-mono text-espresso tabular-nums">
-                          {doc.fileName} · {doc.fileSize} {doc.uploadedAt ? `· Added ${doc.uploadedAt}` : ''}
-                        </p>
-                      )}
-
-                      {doc.reviewerNote && (
-                        <div
-                          className={`mt-3 rounded-xl px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
-                            doc.status === 'Action Required'
-                              ? 'bg-[#f8e8e4] text-[#7c3022]'
-                              : 'bg-beige/55 text-espresso-muted'
-                          }`}
-                        >
-                          {doc.status === 'Action Required' && (
-                            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                          )}
-                          <span>{doc.reviewerNote}</span>
-                        </div>
-                      )}
-
-                      {!doc.fileName && (
-                        <p className="mt-2.5 text-xs text-coffee">
-                          Tip: {doc.preparationTip}
-                        </p>
-                      )}
-
-                      {isUploading && (
-                        <div className="mt-3 max-w-xs">
-                          <div className="flex justify-between text-[11px] text-coffee font-medium mb-1 tabular-nums">
-                            <span>Scanning &amp; attaching locally...</span>
-                            <span>{uploadProgress}%</span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-beige overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-gradient-to-r from-caramel to-coffee transition-all duration-200"
-                              style={{ width: `${uploadProgress}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Controls */}
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0 lg:pt-1">
-                    {doc.fileName && (
-                      <button
-                        onClick={() => setPreviewDoc(doc)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-beige-deep text-xs sm:text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-coffee" aria-hidden="true" />
-                        <span>Preview</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isUploading}
-                      onClick={() => runSimulatedScan(doc)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-latte text-xs sm:text-sm font-medium text-espresso hover:bg-beige/60 disabled:opacity-50 transition-colors whitespace-nowrap"
-                    >
-                      <ScanLine className="h-3.5 w-3.5 text-coffee" aria-hidden="true" />
-                      <span>Demo Scan</span>
-                    </button>
-
-                    <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark cursor-pointer transition-colors whitespace-nowrap">
-                      {doc.fileName ? (
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{doc.status === 'Action Required' ? 'Retry Upload' : doc.fileName ? 'Replace' : 'Upload File'}</span>
-                      <input
-                        type="file"
-                        className="sr-only"
-                        accept=".jpg,.jpeg,.png,.pdf"
-                        onChange={(e) => handleFileUpload(doc, e.target.files?.[0] || null)}
-                      />
-                    </label>
-
-                    {doc.fileName && !doc.id.startsWith('doc-demo-') && (
-                      <button
-                        onClick={() => removeDocumentUpload(doc.id)}
-                        aria-label={`Remove ${doc.title}`}
-                        className="p-2 rounded-xl text-espresso-soft hover:text-[#963d2c] hover:bg-[#f8e8e4] transition-colors"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
+          {visibleDocs.map((doc) => (
+            <SmartDocumentCard
+              key={doc.id}
+              doc={doc}
+              otherDocsInApp={allDocuments.filter((d) => d.applicationId === doc.applicationId)}
+              simpleMode={simpleMode}
+              allowSimulatedFailure
+              isUploadingExternal={uploadingId === doc.id}
+              uploadProgressExternal={uploadProgress}
+              onPreview={(d) => setPreviewDoc(d)}
+              onDemoScan={runSimulatedScan}
+              onUploadConfirmed={(target, fileInfo) => {
+                updateDocumentUpload(target.id, target.applicationId, fileInfo);
+              }}
+              onUploadFailed={(target, reason) => {
+                recordDocumentFailure(target.id, target.applicationId, reason);
+              }}
+              onRemove={(target) => removeDocumentUpload(target.id)}
+            />
+          ))}
         </div>
       )}
 
@@ -476,7 +337,7 @@ export function DocumentCentrePage() {
               <button
                 onClick={() => setPreviewDoc(null)}
                 aria-label="Close preview"
-                className="p-1.5 rounded-lg text-espresso-soft hover:bg-beige/60"
+                className="p-1.5 rounded-lg text-espresso-soft hover:bg-beige/60 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -496,7 +357,8 @@ export function DocumentCentrePage() {
                 </div>
               )}
               <p className="mt-4 text-xs text-espresso-muted leading-relaxed">
-                Status: <strong className="text-espresso">{previewDoc.status}</strong>. {previewDoc.reviewerNote || 'Ready for local review.'}
+                Status: <strong className="text-espresso">{previewDoc.status}</strong>.{' '}
+                {previewDoc.reviewerNote || 'Ready for local review.'}
               </p>
             </div>
           </div>

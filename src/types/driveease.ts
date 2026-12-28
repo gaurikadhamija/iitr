@@ -77,6 +77,10 @@ export type JourneyTemplateKey =
   | 'address'
   | 'other';
 
+export type LocalValidationState = 'valid' | 'warning' | 'invalid' | 'missing' | 'pending_review';
+
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'offline';
+
 export interface DocumentItem {
   id: string;
   applicationId: string;
@@ -87,14 +91,58 @@ export interface DocumentItem {
   required: boolean;
   acceptedFormats: string[];
   maxSizeLabel: string;
+  maxSizeBytes?: number;
+  minSizeBytes?: number;
+  requirementReason?: string;
+  isPrototypeRule?: boolean;
   status: DocumentStatus;
   fileName?: string;
   fileSize?: string;
+  fileSizeBytes?: number;
   fileType?: string;
+  fileHash?: string;
   previewUrl?: string;
   uploadedAt?: string;
   reviewerNote?: string;
   preparationTip: string;
+  validationState?: LocalValidationState;
+  validationIssues?: string[];
+  validationWarnings?: string[];
+  lastError?: string;
+}
+
+export interface FileValidationResult {
+  valid: boolean;
+  severity: 'valid' | 'warning' | 'invalid';
+  issues: string[];
+  warnings: string[];
+  fingerprint: string;
+  sizeBytes: number;
+  sizeLabel: string;
+}
+
+export interface DocumentReadinessItem {
+  doc: DocumentItem;
+  bucket: 'ready' | 'attention' | 'missing' | 'invalid';
+  issues: string[];
+  warnings: string[];
+}
+
+export interface DocumentReadinessSummary {
+  totalCount: number;
+  requiredCount: number;
+  optionalCount: number;
+  uploadedCount: number;
+  validatedCount: number;
+  pendingReviewCount: number;
+  missingCount: number;
+  invalidCount: number;
+  optionalMissingCount: number;
+  readinessPct: number;
+  isReadyForSubmission: boolean;
+  blockingIssues: string[];
+  items: DocumentReadinessItem[];
+  hasPrototypeRules: boolean;
 }
 
 export interface FeeLineItem {
@@ -116,6 +164,7 @@ export interface PaymentRecord {
   items: FeeLineItem[];
   isDemo: boolean;
   note: string;
+  retryOfId?: string;
 }
 
 export interface AppointmentRecord {
@@ -186,6 +235,7 @@ export interface ApplicationRecord {
   currentWizardStep: number;
   createdAt: string;
   updatedAt: string;
+  lastSavedAt?: string;
   formData: ApplicationFormData;
   stages: JourneyStage[];
 }

@@ -25,7 +25,6 @@ import {
   upsertDocumentMetadata,
 } from '../services/driveeaseDb';
 import {
-  DEFAULT_USER_DOCUMENT_TEMPLATE,
   DEMO_APPLICATION,
   DEMO_APPLICATIONS,
   DEMO_APPLICATION_ID,
@@ -37,15 +36,23 @@ import {
   TOUR_STEPS,
   buildJourneyStages,
 } from '../data/officialData';
+import {
+  computeDocumentReadiness,
+  getServiceDocumentTemplates,
+} from '../lib/documentReadiness';
 import type {
   AppointmentRecord,
   ApplicationFormData,
   ApplicationRecord,
   DocumentItem,
+  DocumentReadinessSummary,
   DocumentStatus,
+  JourneyStageStatus,
   NotificationPreferences,
   PageId,
   PaymentRecord,
+  PaymentStatus,
+  SaveStatus,
   ServiceCategory,
   ToastMessage,
   TourStatus,
@@ -68,6 +75,7 @@ interface WorkspaceState {
   activeApplicationId: string | null;
   demoCompletedOverride?: number | null;
   demoStageOverrides: Record<string, number>;
+  demoPaymentStageStatus?: Record<string, JourneyStageStatus>;
   userProfile: UserProfile;
   notificationPrefs: NotificationPreferences;
 }
@@ -104,6 +112,7 @@ function createEmptyState(): WorkspaceState {
     activeApplicationId: null,
     demoCompletedOverride: null,
     demoStageOverrides: {},
+    demoPaymentStageStatus: {},
     userProfile: DEFAULT_PROFILE,
     notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   };
@@ -166,6 +175,10 @@ function loadGuestState(): WorkspaceState {
         activeApplicationId: parsed.activeApplicationId ?? null,
         demoCompletedOverride: legacyOverride,
         demoStageOverrides: stageOverrides,
+        demoPaymentStageStatus:
+          parsed.demoPaymentStageStatus && typeof parsed.demoPaymentStageStatus === 'object'
+            ? { ...parsed.demoPaymentStageStatus }
+            : {},
         userProfile: parsed.userProfile ? { ...DEFAULT_PROFILE, ...parsed.userProfile } : DEFAULT_PROFILE,
         notificationPrefs: parsed.notificationPrefs
           ? { ...DEFAULT_NOTIFICATION_PREFS, ...parsed.notificationPrefs }
@@ -247,15 +260,30 @@ interface AppContextValue {
   allPayments: PaymentRecord[];
   allAppointments: AppointmentRecord[];
 
+  // Recovery & Save Status
+  saveStatus: SaveStatus;
+  lastSavedAt: string | null;
+  lastSaveError: string | null;
+  isOnline: boolean;
+  resumeTargetId: string | null;
+  clearResumeTarget: () => void;
+  resumeApplication: (applicationId: string) => void;
+  interruptedDraft: ApplicationRecord | null;
+  dismissInterruptedNotice: () => void;
+  getReadinessForApplication: (applicationId: string) => DocumentReadinessSummary;
+
   // Mutations
-  saveApplicationDraft: (payload: {
-    id?: string;
-    serviceId: string;
-    stateCode: string;
-    rtoCode: string;
-    currentWizardStep: number;
-    formData: ApplicationFormData;
-  }) => ApplicationRecord;
+  saveApplicationDraft: (
+    payload: {
+      id?: string;
+      serviceId: string;
+      stateCode: string;
+      rtoCode: string;
+      currentWizardStep: number;
+      formData: ApplicationFormData;
+    },
+    options?: { silent?: boolean; autoSave?: boolean }
+  ) => ApplicationRecord;
   submitPrototypeApplication: (payload: {
     id?: string;
     serviceId: string;
@@ -264,13 +292,31 @@ interface AppContextValue {
     formData: ApplicationFormData;
   }) => ApplicationRecord;
   deleteApplication: (id: string) => void;
-  updateDocumentUpload: (docId: string, applicationId: string, fileInfo: { fileName: string; fileSize: string; fileType: string; previewUrl?: string }) => void;
+  updateDocumentUpload: (
+    docId: string,
+    applicationId: string,
+    fileInfo: {
+      fileName: string;
+      fileSize: string;
+      fileSizeBytes?: number;
+      fileType: string;
+      fileHash?: string;
+      previewUrl?: string;
+      validationState?: DocumentItem['validationState'];
+      validationWarnings?: string[];
+    }
+  ) => void;
+  recordDocumentFailure: (docId: string, applicationId: string, reason: string) => void;
   removeDocumentUpload: (docId: string) => void;
-  ensureDocumentsForApplication: (applicationId: string) => void;
+  ensureDocumentsForApplication: (applicationId: string, serviceId?: string) => void;
   bookDemoAppointment: (applicationId: string, date: string, timeSlot: string, purpose: string, rtoCode: string, rtoName: string) => void;
   rescheduleDemoAppointment: (appointmentId: string, newDate: string, newSlot: string) => void;
   cancelDemoAppointment: (appointmentId: string) => void;
-  recordDemoPayment: (applicationId: string, outcome: 'Successful' | 'Failed') => void;
+  recordDemoPayment: (
+    applicationId: string,
+    outcome: PaymentStatus,
+    options?: { method?: string; retryOfId?: string }
+  ) => { record?: PaymentRecord; blockedDuplicate?: boolean };
   advanceDemoStage: (applicationId: string) => void;
   resetDemoJourney: (applicationId: string) => void;
   clearAllLocalData: () => void;
@@ -302,6 +348,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const tourInitializedRef = useRef(false);
   const preTourScrollRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const preTourPageRef = useRef<PageId>('home');
+
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [lastSaveError, setLastSaveError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true
+  );
+  const [resumeTargetId, setResumeTargetId] = useState<string | null>(null);
+  const [interruptedDismissed, setInterruptedDismissed] = useState(false);
 
   const remoteAppIdsRef = useRef<Set<string>>(new Set());
   const remoteDocIdsRef = useRef<Set<string>>(new Set());
@@ -394,6 +449,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  // Track online/offline state for reassuring recovery messaging
+  useEffect(() => {
+    if (IS_FILE_PROTOCOL) return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      setSaveStatus((prev) => (prev === 'offline' ? 'saved' : prev));
+      pushToast({
+        title: 'Connection restored',
+        description: 'Your saved draft is intact and ready to continue.',
+        tone: 'success',
+      });
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSaveStatus('offline');
+      pushToast({
+        title: 'You are offline',
+        description: "Don't worry — your draft changes continue saving locally in this browser.",
+        tone: 'warning',
+      });
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [pushToast]);
 
   // Subscribe to Firebase Auth state (skipped cleanly on file:// standalone opens)
   useEffect(() => {
@@ -737,17 +821,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Derived data combining user records + connected demo records + volatile preview URLs
   const allApplications = useMemo(() => {
     const overrides = persisted.demoStageOverrides || {};
+    const paymentStageOverrides = persisted.demoPaymentStageStatus || {};
     const demoApps = DEMO_APPLICATIONS.map((baseApp) => {
       const overrideCount = overrides[baseApp.id];
-      if (typeof overrideCount !== 'number') return baseApp;
-      const stages = baseApp.stages.map((st, idx) =>
-        idx < overrideCount
-          ? { ...st, status: 'Completed' as const, lastUpdated: st.lastUpdated || 'Simulated' }
-          : idx === overrideCount
-          ? { ...st, status: 'In Progress' as const, lastUpdated: 'Current step (Demo)' }
-          : { ...st, status: 'Not Started' as const, lastUpdated: undefined }
-      );
-      const isComplete = overrideCount >= baseApp.stages.length;
+      const payStatus = paymentStageOverrides[baseApp.id];
+      const stages = baseApp.stages.map((st, idx) => {
+        let next = st;
+        if (typeof overrideCount === 'number') {
+          next =
+            idx < overrideCount
+              ? { ...st, status: 'Completed' as const, lastUpdated: st.lastUpdated || 'Simulated' }
+              : idx === overrideCount
+              ? { ...st, status: 'In Progress' as const, lastUpdated: 'Current step (Demo)' }
+              : { ...st, status: 'Not Started' as const, lastUpdated: undefined };
+        }
+        if (payStatus && next.id === 'st-payment') {
+          next = {
+            ...next,
+            status: payStatus,
+            lastUpdated: 'Just now (Simulated)',
+            nextAction:
+              payStatus === 'Completed'
+                ? 'Simulated payment complete — receipt saved in Payments.'
+                : payStatus === 'Action Required'
+                ? 'Simulated payment failed. Your application and documents are saved — retry from Payments.'
+                : 'Simulated payment pending — verify status before retrying.',
+          };
+        }
+        return next;
+      });
+      const isComplete = typeof overrideCount === 'number' && overrideCount >= baseApp.stages.length;
       return {
         ...baseApp,
         status: isComplete ? ('Completed (Demo)' as const) : baseApp.status,
@@ -755,7 +858,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
     });
     return persisted.isDemoMode ? [...demoApps, ...persisted.applications] : persisted.applications;
-  }, [persisted.isDemoMode, persisted.applications, persisted.demoStageOverrides]);
+  }, [persisted.isDemoMode, persisted.applications, persisted.demoStageOverrides, persisted.demoPaymentStageStatus]);
 
   const allDocuments = useMemo(() => {
     const hydrate = (d: DocumentItem): DocumentItem =>
@@ -793,16 +896,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return allApplications[0] ?? null;
   }, [allApplications, persisted.activeApplicationId]);
 
+  const interruptedDraft = useMemo(() => {
+    if (interruptedDismissed) return null;
+    // Prefer a user-created draft first; fall back to the active demo draft
+    const userDraft = persisted.applications.find((a) => a.status === 'Draft');
+    if (userDraft) return userDraft;
+    return null;
+  }, [persisted.applications, interruptedDismissed]);
+
+  const dismissInterruptedNotice = useCallback(() => {
+    setInterruptedDismissed(true);
+  }, []);
+
+  const clearResumeTarget = useCallback(() => {
+    setResumeTargetId(null);
+  }, []);
+
+  const resumeApplication = useCallback(
+    (applicationId: string) => {
+      const target = allApplications.find((a) => a.id === applicationId);
+      if (target) {
+        setSelectedServiceId(null);
+        setResumeTargetId(target.id);
+        setPersisted((prev) => ({ ...prev, activeApplicationId: target.id }));
+      }
+      setCurrentPage('apply');
+      syncHash('apply');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [allApplications, syncHash]
+  );
+
+  const getReadinessForApplication = useCallback(
+    (applicationId: string): DocumentReadinessSummary => {
+      const docs = allDocuments.filter((d) => d.applicationId === applicationId);
+      return computeDocumentReadiness(docs);
+    },
+    [allDocuments]
+  );
+
   const setActiveApplicationId = useCallback((id: string | null) => {
     setPersisted((prev) => ({ ...prev, activeApplicationId: id }));
   }, []);
 
   const ensureDocumentsForApplication = useCallback(
-    (applicationId: string) => {
-      if (applicationId === DEMO_APPLICATION_ID) return;
+    (applicationId: string, serviceId?: string) => {
+      if (DEMO_APPLICATIONS.some((a) => a.id === applicationId)) return;
       const alreadyExists = persisted.documents.some((d) => d.applicationId === applicationId);
       if (alreadyExists) return;
-      const newDocs: DocumentItem[] = DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+      const app = persisted.applications.find((a) => a.id === applicationId);
+      const templates = getServiceDocumentTemplates(serviceId || app?.serviceId || LICENCE_SERVICES[0].id);
+      const newDocs: DocumentItem[] = templates.map((tpl) => ({
         ...tpl,
         id: `${tpl.id}-${applicationId}`,
         applicationId,
@@ -817,25 +961,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
           .catch((err) => reportWriteError(err, 'Could not prepare document checklist'));
       }
     },
-    [persisted.documents, user, reportWriteError]
+    [persisted.documents, persisted.applications, user, reportWriteError]
   );
 
   const saveApplicationDraft = useCallback(
-    (payload: {
-      id?: string;
-      serviceId: string;
-      stateCode: string;
-      rtoCode: string;
-      currentWizardStep: number;
-      formData: ApplicationFormData;
-    }): ApplicationRecord => {
+    (
+      payload: {
+        id?: string;
+        serviceId: string;
+        stateCode: string;
+        rtoCode: string;
+        currentWizardStep: number;
+        formData: ApplicationFormData;
+      },
+      options?: { silent?: boolean; autoSave?: boolean }
+    ): ApplicationRecord => {
       const service = LICENCE_SERVICES.find((s) => s.id === payload.serviceId) || LICENCE_SERVICES[0];
       const stateObj = STATES_AND_RTOS.find((s) => s.code === payload.stateCode) || STATES_AND_RTOS[0];
       const rtoObj = stateObj.rtos.find((r) => r.code === payload.rtoCode) || stateObj.rtos[0];
-      const nowStr = new Date().toISOString().slice(0, 10);
-      const id = payload.id && payload.id !== DEMO_APPLICATION_ID ? payload.id : `app-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const nowStr = nowIso.slice(0, 10);
+      const isDemoId = DEMO_APPLICATIONS.some((a) => a.id === payload.id);
+      const id = payload.id && !isDemoId ? payload.id : `app-${Date.now()}`;
       const existing = persisted.applications.find((a) => a.id === id);
       const isNew = !remoteAppIdsRef.current.has(id);
+
+      setSaveStatus(isOnline ? 'saving' : 'offline');
+      setLastSaveError(null);
 
       const record: ApplicationRecord = {
         id,
@@ -852,6 +1004,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         currentWizardStep: payload.currentWizardStep,
         createdAt: existing?.createdAt || nowStr,
         updatedAt: nowStr,
+        lastSavedAt: nowIso,
         formData: payload.formData,
         stages: buildJourneyStages(service.journeyTemplate, {
           stateName: stateObj.name,
@@ -860,43 +1013,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }),
       };
 
-      const hasDocs = persisted.documents.some((d) => d.applicationId === id);
-      const createdDocs: DocumentItem[] = hasDocs
-        ? []
-        : DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+      const existingDocsForApp = persisted.documents.filter((d) => d.applicationId === id);
+      const serviceChanged = Boolean(existing && existing.serviceId !== service.id);
+      const hasAnyUploads = existingDocsForApp.some((d) => Boolean(d.fileName));
+      const needsFreshDocs = existingDocsForApp.length === 0 || (serviceChanged && !hasAnyUploads);
+      const createdDocs: DocumentItem[] = needsFreshDocs
+        ? getServiceDocumentTemplates(service.id).map((tpl) => ({
             ...tpl,
             id: `${tpl.id}-${id}`,
             applicationId: id,
-          }));
+          }))
+        : [];
 
       setPersisted((prev) => ({
         ...prev,
         applications: [record, ...prev.applications.filter((a) => a.id !== id)],
-        documents: hasDocs ? prev.documents : [...prev.documents, ...createdDocs],
+        documents: needsFreshDocs
+          ? [...prev.documents.filter((d) => d.applicationId !== id), ...createdDocs]
+          : prev.documents,
         activeApplicationId: id,
       }));
 
-      if (user) {
+      setLastSavedAt(nowIso);
+      if (!isOnline) {
+        setSaveStatus('offline');
+      } else if (!user) {
+        setSaveStatus('saved');
+      }
+
+      if (user && isOnline) {
         void (async () => {
           try {
             await saveApplicationDoc(user.uid, record, isNew);
             remoteAppIdsRef.current.add(id);
-            if (createdDocs.length > 0) {
+            if (createdDocs.length > 0 && !serviceChanged) {
               await createDocumentMetadataBatch(user.uid, createdDocs);
               createdDocs.forEach((d) => remoteDocIdsRef.current.add(d.id));
             }
-            pushToast({
-              title: 'Draft saved to cloud',
-              description: `${service.shortTitle} · ${rtoObj.code}`,
-              tone: 'success',
-            });
+            setSaveStatus('saved');
+            setLastSaveError(null);
+            if (!options?.silent) {
+              pushToast({
+                title: 'Draft saved to cloud',
+                description: `${service.shortTitle} · ${rtoObj.code}`,
+                tone: 'success',
+              });
+            }
           } catch (err) {
-            reportWriteError(err, 'Could not save draft');
+            setSaveStatus('error');
+            setLastSaveError(formatUserFriendlyError(err, 'Cloud save paused — kept locally.'));
+            if (!options?.autoSave) {
+              reportWriteError(err, 'Could not save draft');
+            }
           }
         })();
-      } else {
+      } else if (!options?.silent) {
         pushToast({
-          title: 'Draft saved locally',
+          title: isOnline ? 'Draft saved locally' : 'Saved offline in this browser',
           description: `${service.shortTitle} · Sign in to sync across devices`,
           tone: 'success',
         });
@@ -904,7 +1077,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       return record;
     },
-    [persisted.applications, persisted.documents, user, reportWriteError, pushToast]
+    [persisted.applications, persisted.documents, user, isOnline, reportWriteError, pushToast]
   );
 
   const submitPrototypeApplication = useCallback(
@@ -918,8 +1091,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const service = LICENCE_SERVICES.find((s) => s.id === payload.serviceId) || LICENCE_SERVICES[0];
       const stateObj = STATES_AND_RTOS.find((s) => s.code === payload.stateCode) || STATES_AND_RTOS[0];
       const rtoObj = stateObj.rtos.find((r) => r.code === payload.rtoCode) || stateObj.rtos[0];
-      const nowStr = new Date().toISOString().slice(0, 10);
-      const id = payload.id && payload.id !== DEMO_APPLICATION_ID ? payload.id : `app-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const nowStr = nowIso.slice(0, 10);
+      const isDemoId = DEMO_APPLICATIONS.some((a) => a.id === payload.id);
+      const id = payload.id && !isDemoId ? payload.id : `app-${Date.now()}`;
       const isNew = !remoteAppIdsRef.current.has(id);
 
       const stages = buildJourneyStages(service.journeyTemplate, {
@@ -927,7 +1102,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rtoName: rtoObj.name,
         isContactless: service.isContactlessEligible,
       }).map((s, idx) =>
-        idx <= 1 ? { ...s, status: 'Completed' as const, lastUpdated: 'Today' } : idx === 2 ? { ...s, status: 'In Progress' as const } : s
+        idx <= 2
+          ? { ...s, status: 'Completed' as const, lastUpdated: 'Today' }
+          : idx === 3
+          ? { ...s, status: 'In Progress' as const, lastUpdated: 'Awaiting simulated payment' }
+          : s
       );
 
       const record: ApplicationRecord = {
@@ -942,9 +1121,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rtoName: rtoObj.name,
         status: 'Submitted (Prototype)',
         isDemo: false,
-        currentWizardStep: 8,
+        currentWizardStep: 7,
         createdAt: nowStr,
         updatedAt: nowStr,
+        lastSavedAt: nowIso,
         formData: payload.formData,
         stages,
       };
@@ -952,7 +1132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const hasDocs = persisted.documents.some((d) => d.applicationId === id);
       const createdDocs: DocumentItem[] = hasDocs
         ? []
-        : DEFAULT_USER_DOCUMENT_TEMPLATE.map((tpl) => ({
+        : getServiceDocumentTemplates(service.id).map((tpl) => ({
             ...tpl,
             id: `${tpl.id}-${id}`,
             applicationId: id,
@@ -964,8 +1144,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         documents: hasDocs ? prev.documents : [...prev.documents, ...createdDocs],
         activeApplicationId: id,
       }));
+      setLastSavedAt(nowIso);
+      setSaveStatus(isOnline ? 'saved' : 'offline');
 
-      if (user) {
+      if (user && isOnline) {
         void (async () => {
           try {
             await saveApplicationDoc(user.uid, record, isNew);
@@ -993,7 +1175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       return record;
     },
-    [persisted.documents, user, reportWriteError, pushToast]
+    [persisted.documents, user, isOnline, reportWriteError, pushToast]
   );
 
   const deleteApplication = useCallback(
@@ -1029,7 +1211,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (
       docId: string,
       applicationId: string,
-      fileInfo: { fileName: string; fileSize: string; fileType: string; previewUrl?: string }
+      fileInfo: {
+        fileName: string;
+        fileSize: string;
+        fileSizeBytes?: number;
+        fileType: string;
+        fileHash?: string;
+        previewUrl?: string;
+        validationState?: DocumentItem['validationState'];
+        validationWarnings?: string[];
+      }
     ) => {
       const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       if (fileInfo.previewUrl) {
@@ -1038,7 +1229,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const isDemoDoc = docId.startsWith('doc-demo-');
       const sourceList = isDemoDoc ? DEMO_DOCUMENTS : persisted.documents;
-      const target = sourceList.find((d) => d.id === docId) || persisted.documents.find((d) => d.id === docId);
+      const target = persisted.documents.find((d) => d.id === docId) || sourceList.find((d) => d.id === docId);
 
       const nextItem: DocumentItem = target
         ? {
@@ -1046,10 +1237,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             applicationId,
             fileName: fileInfo.fileName,
             fileSize: fileInfo.fileSize,
+            fileSizeBytes: fileInfo.fileSizeBytes,
             fileType: fileInfo.fileType,
+            fileHash: fileInfo.fileHash,
             uploadedAt: todayLabel,
             status: 'Uploaded' as DocumentStatus,
-            reviewerNote: 'Metadata recorded in DriveEase. Official verification occurs only on the Parivahan portal.',
+            validationState: fileInfo.validationState || 'valid',
+            validationIssues: [],
+            validationWarnings: fileInfo.validationWarnings || [],
+            lastError: undefined,
+            reviewerNote:
+              'Passed DriveEase local checks (format, size, and header integrity). Official verification occurs only on the Parivahan portal.',
           }
         : {
             id: docId,
@@ -1059,14 +1257,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
             description: 'Uploaded supporting file.',
             simpleDescription: 'Uploaded file.',
             required: false,
+            isPrototypeRule: true,
             acceptedFormats: ['PDF', 'JPG', 'PNG'],
-            maxSizeLabel: '500 KB max',
+            maxSizeLabel: '500 KB max (prototype limit)',
+            maxSizeBytes: 500 * 1024,
             fileName: fileInfo.fileName,
             fileSize: fileInfo.fileSize,
+            fileSizeBytes: fileInfo.fileSizeBytes,
             fileType: fileInfo.fileType,
+            fileHash: fileInfo.fileHash,
             uploadedAt: todayLabel,
             status: 'Uploaded',
-            reviewerNote: 'Metadata recorded in DriveEase. Official verification occurs only on the Parivahan portal.',
+            validationState: fileInfo.validationState || 'valid',
+            validationIssues: [],
+            validationWarnings: fileInfo.validationWarnings || [],
+            lastError: undefined,
+            reviewerNote:
+              'Passed DriveEase local checks. Official verification occurs only on the Parivahan portal.',
             preparationTip: '',
           };
 
@@ -1075,13 +1282,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         documents: [...prev.documents.filter((d) => d.id !== docId), nextItem],
       }));
 
-      if (user) {
+      if (user && isOnline) {
         const existsRemotely = remoteDocIdsRef.current.has(docId);
         void upsertDocumentMetadata(user.uid, nextItem, existsRemotely)
           .then(() => {
             remoteDocIdsRef.current.add(docId);
             pushToast({
-              title: 'Document metadata saved',
+              title: 'Document saved & locally checked',
               description: `${fileInfo.fileName} (${fileInfo.fileSize}) · Status: Uploaded`,
               tone: 'success',
             });
@@ -1090,12 +1297,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         pushToast({
           title: 'Document uploaded locally',
-          description: `${fileInfo.fileName} (${fileInfo.fileSize}) · Marked as Uploaded`,
+          description: `${fileInfo.fileName} (${fileInfo.fileSize}) · Passed local checks`,
           tone: 'success',
         });
       }
     },
-    [persisted.documents, user, reportWriteError, pushToast]
+    [persisted.documents, user, isOnline, reportWriteError, pushToast]
+  );
+
+  const recordDocumentFailure = useCallback(
+    (docId: string, applicationId: string, reason: string) => {
+      const isDemoDoc = docId.startsWith('doc-demo-');
+      const sourceList = isDemoDoc ? DEMO_DOCUMENTS : persisted.documents;
+      const target = persisted.documents.find((d) => d.id === docId) || sourceList.find((d) => d.id === docId);
+      if (!target) return;
+
+      const failedItem: DocumentItem = {
+        ...target,
+        applicationId,
+        validationState: 'invalid',
+        validationIssues: [reason],
+        lastError: reason,
+        reviewerNote: reason,
+      };
+      setPersisted((prev) => ({
+        ...prev,
+        documents: [...prev.documents.filter((d) => d.id !== docId), failedItem],
+      }));
+      pushToast({
+        title: 'Document upload needs attention',
+        description: 'Your other documents and application details are safely preserved.',
+        tone: 'warning',
+      });
+    },
+    [persisted.documents, pushToast]
   );
 
   const removeDocumentUpload = useCallback(
@@ -1105,26 +1340,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
         delete next[docId];
         return next;
       });
-      const existing = persisted.documents.find((d) => d.id === docId);
-      const resetDoc: DocumentItem | null = existing
-        ? {
-            ...existing,
-            status: 'Not Uploaded',
-            fileName: undefined,
-            fileSize: undefined,
-            fileType: undefined,
-            previewUrl: undefined,
-            uploadedAt: undefined,
-            reviewerNote: undefined,
-          }
-        : null;
+      const isDemoDoc = docId.startsWith('doc-demo-');
+      const sourceList = isDemoDoc ? DEMO_DOCUMENTS : persisted.documents;
+      const existing = persisted.documents.find((d) => d.id === docId) || sourceList.find((d) => d.id === docId);
+      if (!existing) return;
+
+      const resetDoc: DocumentItem = {
+        ...existing,
+        status: 'Not Uploaded',
+        fileName: undefined,
+        fileSize: undefined,
+        fileSizeBytes: undefined,
+        fileType: undefined,
+        fileHash: undefined,
+        previewUrl: undefined,
+        uploadedAt: undefined,
+        reviewerNote: undefined,
+        validationState: 'missing',
+        validationIssues: [],
+        validationWarnings: [],
+        lastError: undefined,
+      };
 
       setPersisted((prev) => ({
         ...prev,
-        documents: prev.documents.map((d) => (d.id === docId && resetDoc ? resetDoc : d)),
+        documents: [...prev.documents.filter((d) => d.id !== docId), resetDoc],
       }));
 
-      if (user && resetDoc && remoteDocIdsRef.current.has(docId)) {
+      if (user && remoteDocIdsRef.current.has(docId)) {
         void upsertDocumentMetadata(user.uid, resetDoc, true)
           .then(() => pushToast({ title: 'Uploaded file removed', tone: 'info' }))
           .catch((err) => reportWriteError(err, 'Could not update document status'));
@@ -1245,41 +1488,112 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const recordDemoPayment = useCallback(
-    (applicationId: string, outcome: 'Successful' | 'Failed') => {
+    (
+      applicationId: string,
+      outcome: PaymentStatus,
+      options?: { method?: string; retryOfId?: string }
+    ): { record?: PaymentRecord; blockedDuplicate?: boolean } => {
+      // Prevent accidental duplicate successful demo payments for the same application
+      if (outcome === 'Successful') {
+        const alreadyPaid = allPayments.some(
+          (p) => p.applicationId === applicationId && p.status === 'Successful'
+        );
+        if (alreadyPaid) {
+          pushToast({
+            title: 'Duplicate payment prevented',
+            description:
+              'This application already has a successful simulated payment receipt. Review Payments before retrying.',
+            tone: 'warning',
+          });
+          return { blockedDuplicate: true };
+        }
+      }
+
       const app = allApplications.find((a) => a.id === applicationId);
       const service = LICENCE_SERVICES.find((s) => s.id === app?.serviceId) || LICENCE_SERVICES[0];
       const base = service.estimatedBaseFee;
-      const smartCard = 200;
+      const smartCard = service.category === 'learners' ? 50 : 200;
       const total = base + smartCard;
       const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const methodLabel = options?.method ? `${options.method} (Demo Simulation)` : 'UPI (Demo Simulation)';
       const record: PaymentRecord = {
         id: `pay-${Date.now()}`,
         applicationId,
         referenceNumber: `DEMO-RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
         status: outcome,
         date: todayLabel,
-        method: 'Demo Preview (No Charge)',
+        method: methodLabel,
         totalAmount: total,
         isDemo: true,
+        retryOfId: options?.retryOfId,
         note:
           outcome === 'Successful'
             ? 'Demonstration receipt only — no real funds were charged or transferred.'
-            : 'Simulated failed payment so you can explore pending/retry guidance.',
+            : outcome === 'Pending'
+            ? 'Simulated pending settlement. Always verify payment status before paying again.'
+            : 'Simulated payment failure. Your application details and uploaded documents are safely preserved — retry when ready.',
         items: [
           { id: `li-1-${Date.now()}`, label: `${service.shortTitle} Statutory Fee`, statutoryRef: 'CMVR Indicative', amount: base },
           { id: `li-2-${Date.now()}`, label: 'Smart Card & Service Charge', statutoryRef: 'State Indicative', amount: smartCard },
         ],
       };
+
+      const nextStageStatus: JourneyStageStatus =
+        outcome === 'Successful'
+          ? 'Completed'
+          : outcome === 'Failed'
+          ? 'Action Required'
+          : 'Awaiting Official Update';
+
+      const isDemoApp = DEMO_APPLICATIONS.some((a) => a.id === applicationId);
+
       setPersisted((prev) => ({
         ...prev,
         payments: [record, ...prev.payments],
+        demoPaymentStageStatus: isDemoApp
+          ? { ...(prev.demoPaymentStageStatus || {}), [applicationId]: nextStageStatus }
+          : prev.demoPaymentStageStatus,
+        applications: !isDemoApp
+          ? prev.applications.map((a) => {
+              if (a.id !== applicationId) return a;
+              const payIdx = a.stages.findIndex((s) => s.id === 'st-payment');
+              return {
+                ...a,
+                updatedAt: new Date().toISOString().slice(0, 10),
+                stages: a.stages.map((s, idx) => {
+                  if (idx === payIdx) {
+                    return {
+                      ...s,
+                      status: nextStageStatus,
+                      lastUpdated: 'Just now (Simulated)',
+                      nextAction:
+                        outcome === 'Successful'
+                          ? 'Simulated payment complete — receipt saved in Payments.'
+                          : outcome === 'Failed'
+                          ? 'Retry simulated payment from Payments. Your application and documents remain saved.'
+                          : 'Simulated payment pending — verify before retrying.',
+                    };
+                  }
+                  if (outcome === 'Successful' && payIdx >= 0 && idx === payIdx + 1 && s.status === 'Not Started') {
+                    return { ...s, status: 'In Progress' as const, lastUpdated: 'Next step (Demo)' };
+                  }
+                  return s;
+                }),
+              };
+            })
+          : prev.applications,
       }));
 
-      if (user) {
+      if (user && isOnline) {
         void createPaymentDemoDoc(user.uid, record)
           .then(() => {
             pushToast({
-              title: outcome === 'Successful' ? 'Demo receipt saved to cloud' : 'Simulated payment failure recorded',
+              title:
+                outcome === 'Successful'
+                  ? 'Demo receipt saved to cloud'
+                  : outcome === 'Pending'
+                  ? 'Simulated pending payment recorded'
+                  : 'Simulated payment failure recorded',
               description: 'No real transaction occurred.',
               tone: outcome === 'Successful' ? 'success' : 'warning',
             });
@@ -1287,13 +1601,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
           .catch((err) => reportWriteError(err, 'Could not record demo payment'));
       } else {
         pushToast({
-          title: outcome === 'Successful' ? 'Demo receipt generated' : 'Simulated payment failure recorded',
-          description: 'No real transaction occurred.',
+          title:
+            outcome === 'Successful'
+              ? 'Demo receipt generated'
+              : outcome === 'Pending'
+              ? 'Simulated pending payment recorded'
+              : 'Simulated payment failure recorded',
+          description: 'No real transaction occurred. Application details remain saved.',
           tone: outcome === 'Successful' ? 'success' : 'warning',
         });
       }
+
+      return { record };
     },
-    [allApplications, user, reportWriteError, pushToast]
+    [allApplications, allPayments, user, isOnline, reportWriteError, pushToast]
   );
 
   const advanceDemoStage = useCallback(
@@ -1481,10 +1802,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     allDocuments,
     allPayments,
     allAppointments,
+    saveStatus,
+    lastSavedAt,
+    lastSaveError,
+    isOnline,
+    resumeTargetId,
+    clearResumeTarget,
+    resumeApplication,
+    interruptedDraft,
+    dismissInterruptedNotice,
+    getReadinessForApplication,
     saveApplicationDraft,
     submitPrototypeApplication,
     deleteApplication,
     updateDocumentUpload,
+    recordDocumentFailure,
     removeDocumentUpload,
     ensureDocumentsForApplication,
     bookDemoAppointment,

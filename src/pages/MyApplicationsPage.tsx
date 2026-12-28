@@ -38,6 +38,8 @@ export function MyApplicationsPage() {
     isDataLoading,
     dataError,
     retryLoadData,
+    resumeApplication,
+    getReadinessForApplication,
   } = useApp();
 
   const [filter, setFilter] = useState<AppFilter>('all');
@@ -237,6 +239,15 @@ export function MyApplicationsPage() {
               const completed = app.stages.filter((s) => s.status === 'Completed').length;
               const pct = app.stages.length ? Math.round((completed / app.stages.length) * 100) : 0;
               const pendingStage = app.stages.find((s) => s.status === 'Action Required' || s.status === 'In Progress');
+              const readiness = getReadinessForApplication(app.id);
+              const appPayments = allPayments.filter((p) => p.applicationId === app.id);
+              const latestPayment = appPayments[0];
+              const readinessBarColor =
+                readiness.readinessPct >= 80 && readiness.missingCount === 0 && readiness.invalidCount === 0
+                  ? 'bg-[#3e6b3b]'
+                  : readiness.invalidCount > 0 || readiness.missingCount > 0
+                    ? 'bg-[#a8422d]'
+                    : 'bg-[#b57a2e]';
 
               return (
                 <div
@@ -253,6 +264,19 @@ export function MyApplicationsPage() {
                         {app.serviceName}
                       </h2>
                       <StatusIndicator status={app.status} />
+                      {latestPayment && (
+                        <span
+                          className={`text-[11px] font-medium px-2 py-0.5 rounded-lg ${
+                            latestPayment.status === 'Successful'
+                              ? 'bg-[#e7f2e5] text-[#2d522b]'
+                              : latestPayment.status === 'Failed'
+                                ? 'bg-[#f8e8e4] text-[#7c3022]'
+                                : 'bg-[#fcf3e2] text-[#6d4512]'
+                          }`}
+                        >
+                          Fee: {latestPayment.status} (Demo)
+                        </span>
+                      )}
                       {app.isDemo && (
                         <span className="text-[10px] font-semibold tracking-wider uppercase text-coffee">
                           Demo Data
@@ -268,16 +292,30 @@ export function MyApplicationsPage() {
                       {' · '}
                       Updated {app.updatedAt}
                     </p>
-                    <div className="max-w-md pt-0.5 space-y-1">
-                      <div className="flex justify-between text-xs text-espresso-muted tabular-nums">
-                        <span>{completed} of {app.stages.length} stages completed</span>
-                        <span>{pct}%</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl pt-0.5">
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs text-espresso-muted tabular-nums">
+                          <span>Journey ({completed}/{app.stages.length})</span>
+                          <span>{pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-beige overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-caramel to-coffee transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-beige overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-caramel to-coffee transition-all duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs text-espresso-muted tabular-nums">
+                          <span>Docs Readiness</span>
+                          <span>{readiness.readinessPct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-beige overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${readinessBarColor} transition-all duration-300`}
+                            style={{ width: `${readiness.readinessPct}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
                     {pendingStage && (
@@ -297,14 +335,16 @@ export function MyApplicationsPage() {
                     </button>
                     <button
                       onClick={() =>
-                        navigate(app.status === 'Draft' ? 'apply' : 'journey', {
-                          applicationId: app.id,
-                          serviceId: app.serviceId,
-                        })
+                        app.status === 'Draft'
+                          ? resumeApplication(app.id)
+                          : navigate('journey', {
+                              applicationId: app.id,
+                              serviceId: app.serviceId,
+                            })
                       }
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
                     >
-                      <span>{app.status === 'Draft' ? 'Resume Draft' : 'Timeline'}</span>
+                      <span>{app.status === 'Draft' ? 'Resume Application' : 'Timeline'}</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
@@ -403,7 +443,10 @@ export function MyApplicationsPage() {
                 className="rounded-xl border border-beige-deep bg-cream p-3.5 text-left hover:border-latte transition-colors"
               >
                 <FolderOpen className="h-4 w-4 text-coffee mb-1.5" aria-hidden="true" />
-                <p className="font-semibold text-espresso">{linkedDocs.length} Document{linkedDocs.length === 1 ? '' : 's'}</p>
+                <p className="font-semibold text-espresso">
+                  {linkedDocs.length} Document{linkedDocs.length === 1 ? '' : 's'} ·{' '}
+                  {getReadinessForApplication(detailApp.id).readinessPct}% ready
+                </p>
                 <p className="text-espresso-soft mt-0.5">Open Document Centre</p>
               </button>
               <button
@@ -415,8 +458,15 @@ export function MyApplicationsPage() {
                 className="rounded-xl border border-beige-deep bg-cream p-3.5 text-left hover:border-latte transition-colors"
               >
                 <CreditCard className="h-4 w-4 text-coffee mb-1.5" aria-hidden="true" />
-                <p className="font-semibold text-espresso">{linkedPayments.length} Payment{linkedPayments.length === 1 ? '' : 's'}</p>
-                <p className="text-espresso-soft mt-0.5">View fee history</p>
+                <p className="font-semibold text-espresso">
+                  {linkedPayments.length} Payment{linkedPayments.length === 1 ? '' : 's'}
+                </p>
+                <p className="text-espresso-soft mt-0.5">
+                  {linkedPayments.some((p) => p.status === 'Failed') &&
+                  !linkedPayments.some((p) => p.status === 'Successful')
+                    ? 'Payment failed — recover'
+                    : 'View fee history'}
+                </p>
               </button>
               <button
                 onClick={() => {
@@ -458,14 +508,18 @@ export function MyApplicationsPage() {
                 onClick={() => {
                   const target = detailApp;
                   setDetailApp(null);
-                  navigate(target.status === 'Draft' ? 'apply' : 'journey', {
-                    applicationId: target.id,
-                    serviceId: target.serviceId,
-                  });
+                  if (target.status === 'Draft') {
+                    resumeApplication(target.id);
+                  } else {
+                    navigate('journey', {
+                      applicationId: target.id,
+                      serviceId: target.serviceId,
+                    });
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors"
               >
-                <span>{detailApp.status === 'Draft' ? 'Resume Draft' : 'Open Interactive Timeline'}</span>
+                <span>{detailApp.status === 'Draft' ? 'Resume Application' : 'Open Interactive Timeline'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>

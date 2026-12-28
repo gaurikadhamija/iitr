@@ -16,6 +16,7 @@ import {
   Route,
   Settings,
   UserCircle2,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -63,6 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     isAuthBusy,
     signInWithGoogle,
     signOutUser,
+    isOnline,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -224,6 +226,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
+
+        {/* Offline recovery notice strip */}
+        {!isOnline && (
+          <div
+            role="status"
+            className="bg-[#fcf3e2] border-b border-[#b57a2e]/35 px-4 sm:px-6 lg:px-10 py-2 flex items-center gap-2 text-xs text-[#6d4512]"
+          >
+            <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold">You appear to be offline.</strong> Don&apos;t worry — your application drafts continue saving locally in this browser.
+            </span>
+          </div>
+        )}
 
         {/* Quiet Demo Mode notice strip (below top bar when enabled) */}
         {isDemoMode && (
