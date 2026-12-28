@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Info,
   MapPin,
@@ -53,6 +54,7 @@ export function AppointmentsPage() {
     isDataLoading,
     dataError,
     retryLoadData,
+    t,
   } = useApp();
 
   // Interactive month calendar (Dec 2026 / Jan 2027 matching demo slots)
@@ -105,17 +107,24 @@ export function AppointmentsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-3">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Appointments
+            {t('apt.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            Pick a sample date on the interactive calendar, explore slot times, and review your test-day checklist.
+            {t('apt.subtitle')}
           </p>
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap gap-2.5">
+            <button
+              onClick={() => navigate('rto-assistant')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
+            >
+              <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+              <span>{t('apt.openAssistant')}</span>
+            </button>
             <button
               onClick={() => navigate('journey')}
               className="px-4 py-2 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
             >
-              View Licence Journey
+              {t('home.openJourney')}
             </button>
           </div>
         </div>
@@ -150,7 +159,7 @@ export function AppointmentsPage() {
       {/* Upcoming & Previous Appointments */}
       <section className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-2xl font-semibold text-espresso">Upcoming appointments</h2>
+          <h2 className="font-display text-2xl font-semibold text-espresso">{t('apt.upcomingTitle')}</h2>
           <span className="text-xs text-espresso-soft tabular-nums">
             {allAppointments.filter((a) => a.status === 'Confirmed' || a.status === 'Rescheduled' || a.status === 'Pending Slot').length} upcoming
           </span>
@@ -161,9 +170,9 @@ export function AppointmentsPage() {
         ) : allAppointments.length === 0 ? (
           <div className="rounded-[20px] bg-cream-light border border-beige-deep/80 p-8 text-center shadow-warm-sm">
             <Calendar className="h-8 w-8 text-coffee mx-auto mb-3 opacity-80" aria-hidden="true" />
-            <p className="font-display text-xl text-espresso">No appointments scheduled</p>
+            <p className="font-display text-xl text-espresso">{t('apt.emptyTitle')}</p>
             <p className="mt-1.5 text-sm text-espresso-muted">
-              Select a highlighted date in the calendar below to preview a simulated booking and preparation checklist.
+              {t('apt.emptyDesc')}
             </p>
           </div>
         ) : (
@@ -207,19 +216,26 @@ export function AppointmentsPage() {
 
                     <div className="flex flex-wrap gap-2.5 shrink-0">
                       <button
+                        onClick={() => navigate('rto-assistant')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-coffee text-cream-light text-xs sm:text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('apt.openAssistant')}</span>
+                      </button>
+                      <button
                         onClick={() => {
                           setRescheduleId(apt.id);
                           document.getElementById('slot-picker')?.scrollIntoView({ behavior: 'smooth' });
                         }}
                         className="px-4 py-2 rounded-xl border border-latte text-xs sm:text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
                       >
-                        Reschedule (Demo)
+                        {t('apt.rescheduleDemo')}
                       </button>
                       <button
                         onClick={() => setCancelId(apt.id)}
                         className="px-4 py-2 rounded-xl border border-beige-deep text-xs sm:text-sm font-medium text-[#963d2c] hover:bg-[#f8e8e4] transition-colors whitespace-nowrap"
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                     </div>
                   </div>
@@ -424,7 +440,7 @@ export function AppointmentsPage() {
               onClick={handleBookSlot}
               className="w-full py-3 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors shadow-warm-sm disabled:opacity-50"
             >
-              {rescheduleId ? 'Confirm Reschedule (Demo)' : 'Save Demo Slot'}
+              {rescheduleId ? t('apt.confirmReschedule') : t('apt.saveDemoSlot')}
             </button>
           </div>
         </div>

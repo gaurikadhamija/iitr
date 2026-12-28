@@ -5,12 +5,14 @@ import {
   BookOpen,
   Car,
   Check,
+  ClipboardCheck,
   Copy,
   Globe,
   Info,
   MapPin,
   RefreshCw,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -61,6 +63,7 @@ export function ExploreServicesPage() {
     selectedStateCode,
     selectedRtoCode,
     setStateAndRto,
+    t,
   } = useApp();
 
   const [query, setQuery] = useState('');
@@ -87,16 +90,14 @@ export function ExploreServicesPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-4">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso leading-tight">
-            Explore Services
+            {t('services.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            {simpleMode
-              ? 'Pick what you need to do with your driving licence. Select your state to see local notes.'
-              : 'Understand eligibility, required documents, and official steps before you begin. Requirements adapt to your selected State and RTO.'}
+            {simpleMode ? t('services.subtitleSimple') : t('services.subtitle')}
           </p>
           <div className="flex flex-wrap sm:flex-nowrap items-end gap-3 pt-1">
             <label className="flex flex-col gap-1.5 text-xs font-medium text-espresso-muted min-w-[155px]">
-              <span>State / UT</span>
+              <span>{t('services.stateLabel')}</span>
               <select
                 value={selectedStateCode}
                 onChange={(e) => setStateAndRto(e.target.value)}
@@ -110,7 +111,7 @@ export function ExploreServicesPage() {
               </select>
             </label>
             <label className="flex flex-col gap-1.5 text-xs font-medium text-espresso-muted min-w-[180px]">
-              <span>RTO Office</span>
+              <span>{t('services.rtoLabel')}</span>
               <select
                 value={selectedRtoCode}
                 onChange={(e) => setStateAndRto(selectedStateCode, e.target.value)}
@@ -123,6 +124,16 @@ export function ExploreServicesPage() {
                 ))}
               </select>
             </label>
+          </div>
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('service-finder')}
+              className="inline-flex items-center gap-2 rounded-xl bg-coffee px-4 py-2 text-xs sm:text-sm font-medium text-cream-light hover:bg-coffee-dark transition-colors shadow-warm-sm"
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <span>{t('finder.homeCardCta')}</span>
+            </button>
           </div>
         </div>
         <div className="hidden lg:block lg:col-span-5 h-full min-h-[240px] bg-beige relative">
@@ -183,7 +194,7 @@ export function ExploreServicesPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search services..."
+            placeholder={t('services.searchPlaceholder')}
             className="w-full rounded-xl bg-cream-light border border-latte/70 pl-10 pr-4 py-2.5 text-sm text-espresso placeholder:text-espresso-soft/80 focus:outline-coffee"
           />
         </label>
@@ -233,7 +244,7 @@ export function ExploreServicesPage() {
                 <div className="p-6 pt-4 flex flex-col flex-1">
                   <p className="text-xs text-espresso-soft">
                     {SERVICE_CATEGORY_LABELS[service.category]}
-                    {service.isContactlessEligible ? ' · Aadhaar e-KYC varies by state' : ' · RTO visit required'}
+                    {service.isContactlessEligible ? ' · Aadhaar e-KYC varies by state' : ` · ${t('services.visitRequiredNote')}`}
                   </p>
                   <h2 className="mt-1.5 font-display text-2xl font-semibold text-espresso leading-snug">
                     {service.name}
@@ -258,15 +269,24 @@ export function ExploreServicesPage() {
                       onClick={() => navigate('apply', { serviceId: service.id })}
                       className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors whitespace-nowrap"
                     >
-                      <span>Continue</span>
+                      <span>{t('common.continue')}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </button>
                     <button
                       onClick={() => setDetailService(service)}
                       className="px-4 py-2.5 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
                     >
-                      View Details
+                      {t('common.viewDetails')}
                     </button>
+                    {!service.isContactlessEligible && (
+                      <button
+                        onClick={() => navigate('rto-assistant')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-coffee hover:text-espresso underline underline-offset-4 whitespace-nowrap"
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('services.prepareVisit')}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </TiltCard>

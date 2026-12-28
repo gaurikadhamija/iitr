@@ -1,11 +1,14 @@
 export type PageId =
   | 'home'
   | 'services'
+  | 'service-finder'
   | 'apply'
   | 'applications'
   | 'documents'
   | 'payments'
   | 'appointments'
+  | 'rto-assistant'
+  | 'notifications'
   | 'journey'
   | 'help'
   | 'settings';
@@ -280,4 +283,195 @@ export interface ToastMessage {
   title: string;
   description?: string;
   tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+export type AppLanguage = 'en' | 'hi';
+
+export interface AccessibilityPreferences {
+  largeText: boolean;
+  highContrast: boolean;
+  reducedMotion: boolean;
+  simplifiedNav: boolean;
+}
+
+export type NotificationCategory = 'applications' | 'documents' | 'payments' | 'appointments';
+
+export interface NotificationItem {
+  id: string;
+  category: NotificationCategory;
+  title: string;
+  description: string;
+  timestamp: string;
+  read: boolean;
+  actionPage: PageId;
+  actionLabel: string;
+  applicationId?: string;
+  isPrototype?: boolean;
+  eventKey?: string;
+}
+
+export type VisitReadinessStatus =
+  | 'Not Started'
+  | 'Preparation in Progress'
+  | 'Almost Ready'
+  | 'Ready for Visit';
+
+export interface VisitChecklistItem {
+  id: string;
+  category: 'documents' | 'confirmations' | 'service' | 'day-of';
+  title: string;
+  description: string;
+  mandatory: boolean;
+  needsOriginal: boolean;
+  needsCopy: boolean;
+  isIllustrative: boolean;
+  sourceTag: string;
+  linkedDocStatus?: 'ready' | 'attention' | 'missing' | 'invalid';
+}
+
+export interface VisitChecklistSummary {
+  totalCount: number;
+  completedCount: number;
+  mandatoryTotal: number;
+  mandatoryCompleted: number;
+  percent: number;
+  remainingItems: VisitChecklistItem[];
+  status: VisitReadinessStatus;
+}
+
+export interface VisitTimelineStep {
+  id: string;
+  stepNumber: number;
+  title: string;
+  description: string;
+  status: 'Completed' | 'In Progress' | 'Action Required' | 'Pending';
+}
+
+export type VisitChecklistProgress = Record<string, Record<string, boolean>>;
+
+// ── Phase 3: Smart Eligibility & Service Finder ──────────────────────────────
+
+export type FinderIntent =
+  | 'new-ll'
+  | 'new-dl'
+  | 'dl-renewal'
+  | 'address-change'
+  | 'idp'
+  | 'duplicate-dl'
+  | 'unsure';
+
+export type FinderCurrentLicence = 'none' | 'll' | 'dl-valid' | 'dl-expired' | 'dl-lost';
+
+export type FinderVehicleGroup = 'two-wheeler-gearless' | 'two-wheeler-geared' | 'car' | 'both' | 'other';
+
+export type FinderValidity = 'valid' | 'expiring-soon' | 'expired-under-1y' | 'expired-over-1y' | 'unknown';
+
+export type FinderAgeGroup = 'under-16' | '16-17' | '18-39' | '40-plus' | 'prefer-not-to-say';
+
+export type EligibilityOutcome =
+  | 'likely-eligible'
+  | 'more-info-needed'
+  | 'official-verification';
+
+export interface ServiceFinderAnswers {
+  intent?: FinderIntent;
+  currentLicence?: FinderCurrentLicence;
+  vehicleGroup?: FinderVehicleGroup;
+  existingValidity?: FinderValidity;
+  ageGroup?: FinderAgeGroup;
+  stateCode?: string;
+}
+
+export interface ServiceFinderRecommendation {
+  serviceId: string;
+  serviceName: string;
+  outcome: EligibilityOutcome;
+  headline: string;
+  whyMatch: string[];
+  eligibilityNotes: string[];
+  preparationNotes: string[];
+  documentsToCheck: string[];
+  nextSteps: string[];
+  suggestedVehicleClasses: string[];
+  suggestedChangeReason?: string;
+}
+
+export interface SavedRecommendation {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  outcome: EligibilityOutcome;
+  headline: string;
+  stateCode: string;
+  savedAt: string;
+  answers: ServiceFinderAnswers;
+  existingAppId?: string;
+}
+
+export interface ServiceFinderPrefill {
+  serviceId: string;
+  stateCode?: string;
+  vehicleClasses?: string[];
+  changeReason?: string;
+}
+
+// ── Phase 3: Intelligent Application Status Tracker ──────────────────────────
+
+export interface TrackerActivityEvent {
+  id: string;
+  applicationId: string;
+  category: 'application' | 'documents' | 'payment' | 'appointment' | 'status';
+  title: string;
+  description: string;
+  timestamp: string;
+  actionPage?: PageId;
+  actionLabel?: string;
+}
+
+export interface SmartNextAction {
+  title: string;
+  description: string;
+  urgency: 'high' | 'medium' | 'low';
+  actionPage: PageId;
+  actionLabel: string;
+  applicationId: string;
+}
+
+export interface StatusExplanation {
+  statusLabel: string;
+  meaning: string;
+  whatHappened: string;
+  whatIsHappening: string;
+  citizenActionRequired: boolean;
+  nextExpectedStep: string;
+}
+
+export interface TrackingMilestone {
+  id: string;
+  stepNumber: number;
+  title: string;
+  status: 'Completed' | 'In Progress' | 'Action Required' | 'Pending';
+  lastUpdated?: string;
+  explanation: string;
+  actionPage?: PageId;
+  actionLabel?: string;
+}
+
+// ── Phase 3: DriveEase Structured Help Assistant ─────────────────────────────
+
+export interface AssistantAction {
+  label: string;
+  page: PageId;
+  serviceId?: string;
+  applicationId?: string;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+  bullets?: string[];
+  actions?: AssistantAction[];
+  disclaimer?: string;
 }

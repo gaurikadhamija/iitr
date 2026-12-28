@@ -1,8 +1,9 @@
 export function WarmBackground() {
   return (
     <div
+      id="warm-background-layer"
       aria-hidden="true"
-      className="fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-vanilla-animated"
+      className="no-print fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-vanilla-animated"
     >
       {/* Large layered drifting Vanilla-to-Caramel blurred orbs */}
       <div

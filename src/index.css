@@ -306,3 +306,86 @@ html.simple-mode .simple-card {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Phase 2 Accessibility Controls */
+html.a11y-large-text {
+  font-size: 18px;
+}
+
+html.a11y-reduced-motion .bg-vanilla-animated,
+html.a11y-reduced-motion .animate-float-a,
+html.a11y-reduced-motion .animate-float-b,
+html.a11y-reduced-motion .animate-float-c,
+html.a11y-reduced-motion .animate-dash-flow,
+html.a11y-reduced-motion .animate-light-sweep,
+html.a11y-reduced-motion .animate-scan-beam,
+html.a11y-reduced-motion .animate-card-levitate,
+html.a11y-reduced-motion .animate-halo-breathe {
+  animation: none !important;
+}
+
+html.a11y-reduced-motion *,
+html.a11y-reduced-motion *::before,
+html.a11y-reduced-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+
+html.a11y-high-contrast {
+  --color-cream: #fcf9f3;
+  --color-cream-light: #ffffff;
+  --color-beige: #ece3cf;
+  --color-beige-deep: #8f7455;
+  --color-latte: #8b6742;
+  --color-coffee: #56321d;
+  --color-coffee-dark: #3b2011;
+  --color-espresso: #1f140d;
+  --color-espresso-muted: #2f2016;
+  --color-espresso-soft: #432f22;
+}
+
+html.a11y-high-contrast :focus-visible {
+  outline: 3px solid #1f140d !important;
+  outline-offset: 2px !important;
+}
+
+html.a11y-high-contrast .doc-stack-card,
+html.a11y-high-contrast section,
+html.a11y-high-contrast article {
+  border-color: #6b4c30;
+}
+
+/* Clean Print-Friendly RTO Visit Checklist */
+.print-only {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #1f140d !important;
+  }
+  aside,
+  header,
+  footer,
+  nav,
+  .no-print,
+  #warm-background-layer {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: 1px solid #b8a389 !important;
+    break-inside: avoid;
+    background: #ffffff !important;
+  }
+}
+

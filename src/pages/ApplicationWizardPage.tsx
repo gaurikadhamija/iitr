@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   CreditCard,
   FileText,
   Info,
@@ -97,9 +98,12 @@ export function ApplicationWizardPage() {
     lastSaveError,
     resumeTargetId,
     clearResumeTarget,
+    finderPrefill,
+    clearFinderPrefill,
     navigate,
     simpleMode,
     userProfile,
+    t,
   } = useApp();
 
   // Resolve initial draft: explicit resumeTargetId wins over stale selectedServiceId
@@ -179,6 +183,32 @@ export function ApplicationWizardPage() {
       setServiceId(selectedServiceId);
     }
   }, [selectedServiceId, resumeTargetId]);
+
+  // Apply Service Finder prefill safely without overwriting existing personal details
+  useEffect(() => {
+    if (!finderPrefill) return;
+    if (LICENCE_SERVICES.some((s) => s.id === finderPrefill.serviceId)) {
+      setServiceId(finderPrefill.serviceId);
+    }
+    if (finderPrefill.stateCode) {
+      const targetState = STATES_AND_RTOS.find((s) => s.code === finderPrefill.stateCode);
+      if (targetState) {
+        setStateCode(targetState.code);
+        if (!targetState.rtos.some((r) => r.code === rtoCode)) {
+          setRtoCode(targetState.rtos[0].code);
+        }
+      }
+    }
+    setFormData((prev) => ({
+      ...prev,
+      vehicleClasses:
+        finderPrefill.vehicleClasses && finderPrefill.vehicleClasses.length > 0
+          ? finderPrefill.vehicleClasses
+          : prev.vehicleClasses,
+      changeReason: prev.changeReason || finderPrefill.changeReason || '',
+    }));
+    clearFinderPrefill();
+  }, [finderPrefill, clearFinderPrefill, rtoCode]);
 
   const service = LICENCE_SERVICES.find((s) => s.id === serviceId) || LICENCE_SERVICES[0];
   const stateObj = STATES_AND_RTOS.find((s) => s.code === stateCode) || STATES_AND_RTOS[0];
@@ -484,7 +514,7 @@ export function ApplicationWizardPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Guided Application
+            {t('wizard.title')}
           </h1>
           <p className="mt-2 text-sm sm:text-base text-espresso-muted">
             {service.name} · {stateObj.name} ({rtoObj.code})
@@ -504,7 +534,7 @@ export function ApplicationWizardPage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Save className="h-4 w-4 text-coffee" aria-hidden="true" />
-              <span>Save Draft</span>
+              <span>{t('wizard.saveDraft')}</span>
             </button>
           </div>
         )}
@@ -530,11 +560,20 @@ export function ApplicationWizardPage() {
       )}
 
       {/* Prototype notice */}
-      <div className="rounded-xl bg-beige/60 border border-latte/45 px-4 py-3 flex items-start gap-2.5 text-xs text-espresso-muted">
-        <Info className="h-4 w-4 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
-        <span>
-          <strong className="font-semibold text-espresso">Interactive prototype:</strong> Progress auto-saves in your browser (or your private account when signed in) so a refresh never erases your work. No real application is submitted to Parivahan Sarathi.
+      <div className="rounded-xl bg-beige/60 border border-latte/45 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-espresso-muted">
+        <span className="flex items-start gap-2.5">
+          <Info className="h-4 w-4 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            <strong className="font-semibold text-espresso">Interactive prototype:</strong> Progress auto-saves in your browser (or your private account when signed in) so a refresh never erases your work. No real application is submitted to Parivahan Sarathi.
+          </span>
         </span>
+        <button
+          type="button"
+          onClick={() => navigate('service-finder')}
+          className="font-semibold text-coffee hover:underline whitespace-nowrap"
+        >
+          {t('finder.homeCardCta')} →
+        </button>
       </div>
 
       {/* Stepper Progress Bar */}
@@ -1256,20 +1295,27 @@ export function ApplicationWizardPage() {
                       onClick={() => navigate('journey', { applicationId: submittedAppId || draftId })}
                       className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors cursor-pointer"
                     >
-                      <span>Open My Licence Journey</span>
+                      <span>{t('home.openJourney')}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      onClick={() => navigate('rto-assistant')}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-caramel/65 bg-beige/60 text-sm font-medium text-espresso hover:bg-beige transition-colors cursor-pointer"
+                    >
+                      <ClipboardCheck className="h-4 w-4 text-coffee" aria-hidden="true" />
+                      <span>{t('wizard.prepareRtoCta')}</span>
                     </button>
                     <button
                       onClick={() => navigate('payments')}
                       className="px-5 py-3 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors cursor-pointer"
                     >
-                      Open Payments
+                      {t('nav.payments')}
                     </button>
                     <button
                       onClick={() => navigate('applications')}
                       className="px-5 py-3 rounded-xl border border-beige-deep text-sm font-medium text-espresso hover:bg-beige/60 transition-colors cursor-pointer"
                     >
-                      My Applications
+                      {t('nav.applications')}
                     </button>
                   </div>
                 </div>
@@ -1302,9 +1348,9 @@ export function ApplicationWizardPage() {
                 <span>
                   {step === 6
                     ? readiness.isReadyForSubmission
-                      ? 'Submit Prototype'
+                      ? t('wizard.submitPrototype')
                       : 'Complete Required Docs First'
-                    : 'Continue'}
+                    : t('common.continue')}
                 </span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>

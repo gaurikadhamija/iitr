@@ -38,6 +38,7 @@ export function DocumentCentrePage() {
     isDataLoading,
     dataError,
     retryLoadData,
+    t,
   } = useApp();
 
   const [statusFilter, setStatusFilter] = useState<'All' | DocumentStatus>('All');
@@ -98,12 +99,10 @@ export function DocumentCentrePage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-3">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Document Centre
+            {t('docs.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            {simpleMode
-              ? 'Check which papers you need, drag & drop files safely, and see right away if anything is missing.'
-              : 'Organise service-specific proofs, run smart client-side readiness checks, preview before confirming, and recover cleanly from any upload error.'}
+            {simpleMode ? t('docs.simpleTip') : t('docs.subtitle')}
           </p>
           <div className="flex flex-wrap gap-2.5 pt-1">
             {!isDemoMode && allDocuments.length === 0 && (

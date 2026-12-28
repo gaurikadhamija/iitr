@@ -40,7 +40,11 @@ import {
   computeDocumentReadiness,
   getServiceDocumentTemplates,
 } from '../lib/documentReadiness';
+import { translate, type TranslationKey } from '../lib/i18n';
+import { buildVisitChecklist, computeVisitReadiness } from '../lib/rtoVisitChecklist';
 import type {
+  AccessibilityPreferences,
+  AppLanguage,
   AppointmentRecord,
   ApplicationFormData,
   ApplicationRecord,
@@ -48,15 +52,23 @@ import type {
   DocumentReadinessSummary,
   DocumentStatus,
   JourneyStageStatus,
+  NotificationCategory,
+  NotificationItem,
   NotificationPreferences,
   PageId,
   PaymentRecord,
   PaymentStatus,
   SaveStatus,
+  SavedRecommendation,
   ServiceCategory,
+  ServiceFinderPrefill,
+  ServiceFinderRecommendation,
+  ServiceFinderAnswers,
   ToastMessage,
   TourStatus,
+  TrackerActivityEvent,
   UserProfile,
+  VisitChecklistProgress,
 } from '../types/driveease';
 
 export type TourPhase = 'idle' | 'welcome' | 'spotlight' | 'complete';
@@ -78,6 +90,12 @@ interface WorkspaceState {
   demoPaymentStageStatus?: Record<string, JourneyStageStatus>;
   userProfile: UserProfile;
   notificationPrefs: NotificationPreferences;
+  language: AppLanguage;
+  accessibilityPrefs: AccessibilityPreferences;
+  visitChecklists: VisitChecklistProgress;
+  notifications: NotificationItem[];
+  savedRecommendations: SavedRecommendation[];
+  activityLog: TrackerActivityEvent[];
 }
 
 const STORAGE_KEY = 'driveease_workspace_v1';
@@ -95,6 +113,13 @@ const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   documentAlerts: true,
   appointmentReminders: true,
   paymentReceipts: true,
+};
+
+const DEFAULT_ACCESSIBILITY_PREFS: AccessibilityPreferences = {
+  largeText: false,
+  highContrast: false,
+  reducedMotion: false,
+  simplifiedNav: false,
 };
 
 function createEmptyState(): WorkspaceState {
@@ -115,17 +140,26 @@ function createEmptyState(): WorkspaceState {
     demoPaymentStageStatus: {},
     userProfile: DEFAULT_PROFILE,
     notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+    language: 'en',
+    accessibilityPrefs: DEFAULT_ACCESSIBILITY_PREFS,
+    visitChecklists: {},
+    notifications: [],
+    savedRecommendations: [],
+    activityLog: [],
   };
 }
 
 const VALID_PAGES: PageId[] = [
   'home',
   'services',
+  'service-finder',
   'apply',
   'applications',
   'documents',
   'payments',
   'appointments',
+  'rto-assistant',
+  'notifications',
   'journey',
   'help',
   'settings',
@@ -183,6 +217,17 @@ function loadGuestState(): WorkspaceState {
         notificationPrefs: parsed.notificationPrefs
           ? { ...DEFAULT_NOTIFICATION_PREFS, ...parsed.notificationPrefs }
           : DEFAULT_NOTIFICATION_PREFS,
+        language: parsed.language === 'hi' ? 'hi' : 'en',
+        accessibilityPrefs: parsed.accessibilityPrefs
+          ? { ...DEFAULT_ACCESSIBILITY_PREFS, ...parsed.accessibilityPrefs }
+          : DEFAULT_ACCESSIBILITY_PREFS,
+        visitChecklists:
+          parsed.visitChecklists && typeof parsed.visitChecklists === 'object'
+            ? { ...parsed.visitChecklists }
+            : {},
+        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+        savedRecommendations: Array.isArray(parsed.savedRecommendations) ? parsed.savedRecommendations : [],
+        activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [],
       };
     }
   } catch {
@@ -239,6 +284,41 @@ interface AppContextValue {
   updateUserProfile: (patch: Partial<UserProfile>) => void;
   notificationPrefs: NotificationPreferences;
   updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
+
+  // Phase 2: Language & Accessibility
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
+  t: (key: TranslationKey) => string;
+  accessibilityPrefs: AccessibilityPreferences;
+  updateAccessibilityPrefs: (patch: Partial<AccessibilityPreferences>) => void;
+
+  // Phase 2: RTO Visit Checklist
+  visitChecklists: VisitChecklistProgress;
+  toggleVisitChecklistItem: (appointmentId: string, itemId: string) => void;
+  resetVisitChecklist: (appointmentId: string) => void;
+
+  // Phase 2: Citizen Notification Centre
+  notifications: NotificationItem[];
+  unreadNotificationsCount: number;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  deleteNotification: (id: string) => void;
+  clearAllNotifications: () => void;
+
+  // Phase 3: Service Finder & Tracker
+  savedRecommendations: SavedRecommendation[];
+  saveRecommendation: (
+    rec: ServiceFinderRecommendation,
+    answers: ServiceFinderAnswers,
+    stateCode: string,
+    existingAppId?: string
+  ) => void;
+  deleteRecommendation: (id: string) => void;
+  finderPrefill: ServiceFinderPrefill | null;
+  clearFinderPrefill: () => void;
+  startApplicationFromFinder: (prefill: ServiceFinderPrefill) => void;
+  activityLog: TrackerActivityEvent[];
+  recordActivityEvent: (evt: Omit<TrackerActivityEvent, 'id' | 'timestamp'>) => void;
 
   // Tour
   hasCompletedTour: boolean;
@@ -357,6 +437,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [resumeTargetId, setResumeTargetId] = useState<string | null>(null);
   const [interruptedDismissed, setInterruptedDismissed] = useState(false);
+  const [finderPrefill, setFinderPrefill] = useState<ServiceFinderPrefill | null>(null);
 
   const remoteAppIdsRef = useRef<Set<string>>(new Set());
   const remoteDocIdsRef = useRef<Set<string>>(new Set());
@@ -478,6 +559,235 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('offline', handleOffline);
     };
   }, [pushToast]);
+
+  // Sync language & accessibility preferences to <html> element
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = persisted.language;
+    root.classList.toggle('a11y-large-text', Boolean(persisted.accessibilityPrefs.largeText));
+    root.classList.toggle('a11y-high-contrast', Boolean(persisted.accessibilityPrefs.highContrast));
+    root.classList.toggle('a11y-reduced-motion', Boolean(persisted.accessibilityPrefs.reducedMotion));
+    root.classList.toggle('a11y-simplified-nav', Boolean(persisted.accessibilityPrefs.simplifiedNav));
+  }, [persisted.language, persisted.accessibilityPrefs]);
+
+  const t = useCallback(
+    (key: TranslationKey) => translate(persisted.language, key),
+    [persisted.language]
+  );
+
+  const setLanguage = useCallback(
+    (lang: AppLanguage) => {
+      setPersisted((prev) => ({ ...prev, language: lang }));
+      pushToast({
+        title: lang === 'hi' ? 'भाषा हिंदी में बदली गई' : 'Language switched to English',
+        description:
+          lang === 'hi'
+            ? 'आपका फ़ॉर्म डेटा और प्रगति सुरक्षित है।'
+            : 'Your form data, documents, and progress remain intact.',
+        tone: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const updateAccessibilityPrefs = useCallback((patch: Partial<AccessibilityPreferences>) => {
+    setPersisted((prev) => ({
+      ...prev,
+      accessibilityPrefs: { ...prev.accessibilityPrefs, ...patch },
+    }));
+  }, []);
+
+  const emitNotification = useCallback(
+    (input: {
+      category: NotificationCategory;
+      title: string;
+      description: string;
+      actionPage: PageId;
+      actionLabel: string;
+      applicationId?: string;
+      eventKey?: string;
+      respectPref?: boolean;
+    }) => {
+      setPersisted((prev) => {
+        if (input.respectPref !== false) {
+          const prefs = prev.notificationPrefs;
+          if (input.category === 'applications' && !prefs.applicationUpdates) return prev;
+          if (input.category === 'documents' && !prefs.documentAlerts) return prev;
+          if (input.category === 'payments' && !prefs.paymentReceipts) return prev;
+          if (input.category === 'appointments' && !prefs.appointmentReminders) return prev;
+        }
+        if (input.eventKey && prev.notifications.some((n) => n.eventKey === input.eventKey)) {
+          return prev;
+        }
+        const newItem: NotificationItem = {
+          id: `notif-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          category: input.category,
+          title: input.title,
+          description: input.description,
+          timestamp: new Date().toISOString(),
+          read: false,
+          actionPage: input.actionPage,
+          actionLabel: input.actionLabel,
+          applicationId: input.applicationId,
+          isPrototype: true,
+          eventKey: input.eventKey,
+        };
+        return {
+          ...prev,
+          notifications: [newItem, ...prev.notifications].slice(0, 60),
+        };
+      });
+    },
+    []
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setPersisted((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    }));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setPersisted((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+  }, []);
+
+  const deleteNotification = useCallback((id: string) => {
+    setPersisted((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => n.id !== id),
+    }));
+  }, []);
+
+  const clearAllNotifications = useCallback(() => {
+    setPersisted((prev) => ({ ...prev, notifications: [] }));
+  }, []);
+
+  const recordActivityEvent = useCallback((evt: Omit<TrackerActivityEvent, 'id' | 'timestamp'>) => {
+    const newEvent: TrackerActivityEvent = {
+      ...evt,
+      id: `act-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      timestamp: new Date().toISOString().slice(0, 10),
+    };
+    setPersisted((prev) => ({
+      ...prev,
+      activityLog: [newEvent, ...prev.activityLog].slice(0, 120),
+    }));
+  }, []);
+
+  const saveRecommendation = useCallback(
+    (
+      rec: ServiceFinderRecommendation,
+      answers: ServiceFinderAnswers,
+      stateCode: string,
+      existingAppId?: string
+    ) => {
+      const item: SavedRecommendation = {
+        id: `rec-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        serviceId: rec.serviceId,
+        serviceName: rec.serviceName,
+        outcome: rec.outcome,
+        headline: rec.headline,
+        stateCode,
+        savedAt: new Date().toISOString().slice(0, 10),
+        answers,
+        existingAppId,
+      };
+      setPersisted((prev) => ({
+        ...prev,
+        savedRecommendations: [
+          item,
+          ...prev.savedRecommendations.filter((r) => !(r.serviceId === rec.serviceId && r.stateCode === stateCode)),
+        ].slice(0, 12),
+      }));
+      pushToast({
+        title: persisted.language === 'hi' ? 'सुझाव सहेजा गया' : 'Recommendation saved',
+        description: rec.serviceName,
+        tone: 'success',
+      });
+    },
+    [pushToast, persisted.language]
+  );
+
+  const deleteRecommendation = useCallback((id: string) => {
+    setPersisted((prev) => ({
+      ...prev,
+      savedRecommendations: prev.savedRecommendations.filter((r) => r.id !== id),
+    }));
+  }, []);
+
+  const clearFinderPrefill = useCallback(() => {
+    setFinderPrefill(null);
+  }, []);
+
+  const startApplicationFromFinder = useCallback(
+    (prefill: ServiceFinderPrefill) => {
+      setFinderPrefill(prefill);
+      setSelectedServiceId(prefill.serviceId);
+      if (prefill.stateCode) {
+        const stateObj = STATES_AND_RTOS.find((s) => s.code === prefill.stateCode);
+        if (stateObj) {
+          setPersisted((prev) => ({
+            ...prev,
+            selectedStateCode: stateObj.code,
+            selectedRtoCode: stateObj.rtos.some((r) => r.code === prev.selectedRtoCode)
+              ? prev.selectedRtoCode
+              : stateObj.rtos[0].code,
+          }));
+        }
+      }
+      setCurrentPage('apply');
+      try {
+        if (window.location.hash !== '#apply') {
+          window.location.hash = '#apply';
+        }
+      } catch {
+        // Ignore hash errors
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const toggleVisitChecklistItem = useCallback((appointmentId: string, itemId: string) => {
+    setPersisted((prev) => {
+      const current = prev.visitChecklists[appointmentId] || {};
+      return {
+        ...prev,
+        visitChecklists: {
+          ...prev.visitChecklists,
+          [appointmentId]: {
+            ...current,
+            [itemId]: !current[itemId],
+          },
+        },
+      };
+    });
+  }, []);
+
+  const resetVisitChecklist = useCallback(
+    (appointmentId: string) => {
+      setPersisted((prev) => {
+        const next = { ...prev.visitChecklists };
+        delete next[appointmentId];
+        return { ...prev, visitChecklists: next };
+      });
+      pushToast({
+        title:
+          persisted.language === 'hi' ? 'विज़िट चेकलिस्ट रीसेट हुई' : 'Visit checklist reset',
+        tone: 'info',
+      });
+    },
+    [pushToast, persisted.language]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => persisted.notifications.filter((n) => !n.read).length,
+    [persisted.notifications]
+  );
 
   // Subscribe to Firebase Auth state (skipped cleanly on file:// standalone opens)
   useEffect(() => {
@@ -896,6 +1206,91 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return allApplications[0] ?? null;
   }, [allApplications, persisted.activeApplicationId]);
 
+  // Event-driven deduplicated reminders for upcoming appointments, incomplete visit checklists & missing documents
+  useEffect(() => {
+    if (isDataLoading) return;
+
+    const upcoming = allAppointments.filter(
+      (a) => a.status === 'Confirmed' || a.status === 'Rescheduled' || a.status === 'Pending Slot'
+    );
+
+    for (const apt of upcoming) {
+      const linkedApp = allApplications.find((a) => a.id === apt.applicationId) || null;
+      const docs = allDocuments.filter((d) => d.applicationId === apt.applicationId);
+      const readiness = docs.length > 0 ? computeDocumentReadiness(docs) : null;
+      const hasPaid = allPayments.some(
+        (p) => p.applicationId === apt.applicationId && p.status === 'Successful'
+      );
+      const items = buildVisitChecklist(apt, linkedApp, readiness, hasPaid, persisted.language);
+      const completedMap = persisted.visitChecklists[apt.id] || {};
+      const summary = computeVisitReadiness(items, completedMap);
+
+      emitNotification({
+        category: 'appointments',
+        title: `Upcoming RTO appointment: ${apt.rtoCode}`,
+        description: `${apt.purpose} scheduled for ${apt.date} · ${apt.timeSlot} (${apt.bookingRef}).`,
+        actionPage: 'rto-assistant',
+        actionLabel: 'View Visit Checklist',
+        applicationId: apt.applicationId,
+        eventKey: `upcoming-apt-${apt.id}-${apt.date}-${apt.timeSlot}`,
+      });
+
+      if (summary.status !== 'Ready for Visit' && summary.remainingItems.length > 0) {
+        emitNotification({
+          category: 'appointments',
+          title: 'Visit checklist incomplete',
+          description: `${summary.remainingItems.length} item(s) remaining for your ${apt.rtoCode} visit on ${apt.date}.`,
+          actionPage: 'rto-assistant',
+          actionLabel: 'Open Checklist',
+          applicationId: apt.applicationId,
+          eventKey: `visit-incomplete-${apt.id}`,
+        });
+      }
+    }
+
+    if (activeApplication && activeApplication.status !== 'Completed (Demo)') {
+      const activeDocs = allDocuments.filter((d) => d.applicationId === activeApplication.id);
+      if (activeDocs.length > 0) {
+        const readiness = computeDocumentReadiness(activeDocs);
+        if (readiness.missingCount > 0 || readiness.invalidCount > 0) {
+          emitNotification({
+            category: 'documents',
+            title: 'Missing or flagged documents detected',
+            description: `${activeApplication.serviceName}: ${readiness.missingCount} missing, ${readiness.invalidCount} needing attention before submission or RTO visit.`,
+            actionPage: 'documents',
+            actionLabel: 'Check Documents',
+            applicationId: activeApplication.id,
+            eventKey: `doc-check-${activeApplication.id}-${readiness.missingCount}-${readiness.invalidCount}`,
+          });
+        }
+      }
+      const appPays = allPayments.filter((p) => p.applicationId === activeApplication.id);
+      const hasPaid = appPays.some((p) => p.status === 'Successful');
+      const failedPay = appPays.find((p) => p.status === 'Failed');
+      if (failedPay && !hasPaid) {
+        emitNotification({
+          category: 'payments',
+          title: 'Payment recovery reminder',
+          description: `${activeApplication.serviceName} has a failed simulated payment (${failedPay.referenceNumber}). Your draft stays safe.`,
+          actionPage: 'payments',
+          actionLabel: 'Open Payments',
+          applicationId: activeApplication.id,
+          eventKey: `tracker-pay-fail-${activeApplication.id}-${failedPay.id}`,
+        });
+      }
+    }
+  }, [
+    isDataLoading,
+    allAppointments,
+    allApplications,
+    allDocuments,
+    allPayments,
+    activeApplication,
+    persisted.visitChecklists,
+    persisted.language,
+    emitNotification,
+  ]);
+
   const interruptedDraft = useMemo(() => {
     if (interruptedDismissed) return null;
     // Prefer a user-created draft first; fall back to the active demo draft
@@ -919,12 +1314,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSelectedServiceId(null);
         setResumeTargetId(target.id);
         setPersisted((prev) => ({ ...prev, activeApplicationId: target.id }));
+        emitNotification({
+          category: 'applications',
+          title: 'Application recovery resumed',
+          description: `Continuing ${target.serviceName} (${target.referenceNumber}) from Step ${Math.min(8, target.currentWizardStep + 1)}.`,
+          actionPage: 'apply',
+          actionLabel: 'Open Draft',
+          applicationId: target.id,
+          eventKey: `resume-${target.id}-${target.updatedAt}`,
+        });
       }
       setCurrentPage('apply');
       syncHash('apply');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [allApplications, syncHash]
+    [allApplications, syncHash, emitNotification]
   );
 
   const getReadinessForApplication = useCallback(
@@ -1075,9 +1479,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      if (!options?.autoSave || !existing) {
+        emitNotification({
+          category: 'applications',
+          title: existing ? 'Application draft saved' : 'New application draft created',
+          description: `${service.name} (${record.referenceNumber}) · ${rtoObj.code}`,
+          actionPage: 'apply',
+          actionLabel: 'Resume Application',
+          applicationId: id,
+          eventKey: options?.autoSave ? `draft-created-${id}` : undefined,
+        });
+        recordActivityEvent({
+          applicationId: id,
+          category: 'application',
+          title: existing ? 'Draft saved' : 'Application draft created',
+          description: `${service.name} (${record.referenceNumber}) at step ${Math.min(8, payload.currentWizardStep + 1)}.`,
+          actionPage: 'apply',
+          actionLabel: 'Resume Draft',
+        });
+      }
+
       return record;
     },
-    [persisted.applications, persisted.documents, user, isOnline, reportWriteError, pushToast]
+    [persisted.applications, persisted.documents, user, isOnline, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const submitPrototypeApplication = useCallback(
@@ -1147,6 +1571,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLastSavedAt(nowIso);
       setSaveStatus(isOnline ? 'saved' : 'offline');
 
+      emitNotification({
+        category: 'applications',
+        title: 'Application submitted (Prototype)',
+        description: `${service.name} (${record.referenceNumber}) recorded in your workspace. No official submission occurred.`,
+        actionPage: 'journey',
+        actionLabel: 'View Journey',
+        applicationId: id,
+      });
+      recordActivityEvent({
+        applicationId: id,
+        category: 'status',
+        title: 'Prototype application submitted',
+        description: `${service.name} (${record.referenceNumber}) saved locally/cloud — not sent to Parivahan.`,
+        actionPage: 'journey',
+        actionLabel: 'View Timeline',
+      });
+
       if (user && isOnline) {
         void (async () => {
           try {
@@ -1175,7 +1616,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       return record;
     },
-    [persisted.documents, user, isOnline, reportWriteError, pushToast]
+    [persisted.documents, user, isOnline, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const deleteApplication = useCallback(
@@ -1301,8 +1742,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tone: 'success',
         });
       }
+
+      const wasReplaced = Boolean(target?.fileName);
+      emitNotification({
+        category: 'documents',
+        title: wasReplaced ? 'Document replaced successfully' : 'Document uploaded',
+        description: `${nextItem.title}: ${fileInfo.fileName} (${fileInfo.fileSize}) passed DriveEase local checks.`,
+        actionPage: 'documents',
+        actionLabel: 'Open Documents',
+        applicationId,
+      });
+      recordActivityEvent({
+        applicationId,
+        category: 'documents',
+        title: wasReplaced ? `Document replaced: ${nextItem.title}` : `Document uploaded: ${nextItem.title}`,
+        description: `${fileInfo.fileName} (${fileInfo.fileSize}) passed local validation.`,
+        actionPage: 'documents',
+        actionLabel: 'Open Document Centre',
+      });
     },
-    [persisted.documents, user, isOnline, reportWriteError, pushToast]
+    [persisted.documents, user, isOnline, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const recordDocumentFailure = useCallback(
@@ -1329,8 +1788,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         description: 'Your other documents and application details are safely preserved.',
         tone: 'warning',
       });
+      emitNotification({
+        category: 'documents',
+        title: 'Document validation failed',
+        description: `${target.title}: ${reason}`,
+        actionPage: 'documents',
+        actionLabel: 'Fix Document',
+        applicationId,
+      });
+      recordActivityEvent({
+        applicationId,
+        category: 'documents',
+        title: `Document issue: ${target.title}`,
+        description: reason,
+        actionPage: 'documents',
+        actionLabel: 'Fix Document',
+      });
     },
-    [persisted.documents, pushToast]
+    [persisted.documents, pushToast, emitNotification, recordActivityEvent]
   );
 
   const removeDocumentUpload = useCallback(
@@ -1421,8 +1896,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tone: 'success',
         });
       }
+      emitNotification({
+        category: 'appointments',
+        title: 'Appointment booked (Demo)',
+        description: `${purpose} on ${date} (${timeSlot}) at ${rtoCode}. Prepare your personalized visit checklist.`,
+        actionPage: 'rto-assistant',
+        actionLabel: 'View Visit Checklist',
+        applicationId,
+      });
+      recordActivityEvent({
+        applicationId,
+        category: 'appointment',
+        title: 'Demo appointment booked',
+        description: `${purpose} · ${date} (${timeSlot}) at ${rtoCode}.`,
+        actionPage: 'rto-assistant',
+        actionLabel: 'Visit Checklist',
+      });
     },
-    [user, reportWriteError, pushToast]
+    [user, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const rescheduleDemoAppointment = useCallback(
@@ -1455,8 +1946,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         pushToast({ title: 'Demo slot rescheduled', description: `${newDate} · ${newSlot}`, tone: 'info' });
       }
+      emitNotification({
+        category: 'appointments',
+        title: 'Appointment rescheduled (Demo)',
+        description: `${existing.purpose} moved to ${newDate} · ${newSlot} (${existing.rtoCode}).`,
+        actionPage: 'rto-assistant',
+        actionLabel: 'Check Visit Details',
+        applicationId: existing.applicationId,
+      });
+      recordActivityEvent({
+        applicationId: existing.applicationId,
+        category: 'appointment',
+        title: 'Demo appointment rescheduled',
+        description: `${existing.purpose} moved to ${newDate} (${newSlot}).`,
+        actionPage: 'rto-assistant',
+        actionLabel: 'Visit Checklist',
+      });
     },
-    [persisted.appointments, user, reportWriteError, pushToast]
+    [persisted.appointments, user, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const cancelDemoAppointment = useCallback(
@@ -1483,8 +1990,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         pushToast({ title: 'Demo appointment cancelled', tone: 'info' });
       }
+      emitNotification({
+        category: 'appointments',
+        title: 'Appointment cancelled (Demo)',
+        description: `${existing.purpose} (${existing.bookingRef}) was cancelled in this demo workspace.`,
+        actionPage: 'appointments',
+        actionLabel: 'Explore Appointments',
+        applicationId: existing.applicationId,
+      });
+      recordActivityEvent({
+        applicationId: existing.applicationId,
+        category: 'appointment',
+        title: 'Demo appointment cancelled',
+        description: `${existing.purpose} (${existing.bookingRef}) cancelled.`,
+        actionPage: 'appointments',
+        actionLabel: 'View Slots',
+      });
     },
-    [persisted.appointments, user, reportWriteError, pushToast]
+    [persisted.appointments, user, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const recordDemoPayment = useCallback(
@@ -1612,9 +2135,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      emitNotification({
+        category: 'payments',
+        title:
+          outcome === 'Successful'
+            ? 'Simulated payment successful'
+            : outcome === 'Pending'
+              ? 'Simulated payment pending'
+              : 'Simulated payment failed — retry required',
+        description:
+          outcome === 'Successful'
+            ? `Receipt ${record.referenceNumber} (₹${record.totalAmount}) generated for preview only.`
+            : outcome === 'Pending'
+              ? `Reference ${record.referenceNumber} is pending settlement. Avoid paying twice before verifying.`
+              : `Attempt ${record.referenceNumber} failed. Your application and documents remain safe — retry from Payments.`,
+        actionPage: 'payments',
+        actionLabel: outcome === 'Failed' ? 'Retry Payment' : 'View Receipt',
+        applicationId,
+      });
+      recordActivityEvent({
+        applicationId,
+        category: 'payment',
+        title: `Simulated payment ${outcome}`,
+        description: `${record.referenceNumber} · ₹${record.totalAmount} (${methodLabel}).`,
+        actionPage: 'payments',
+        actionLabel: outcome === 'Failed' ? 'Retry Payment' : 'View Receipt',
+      });
+
       return { record };
     },
-    [allApplications, allPayments, user, isOnline, reportWriteError, pushToast]
+    [allApplications, allPayments, user, isOnline, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const advanceDemoStage = useCallback(
@@ -1644,6 +2194,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           title: 'Demo stage advanced',
           description: 'Interactive simulation only — not a real government status change.',
           tone: 'info',
+        });
+        emitNotification({
+          category: 'applications',
+          title: 'Application progress updated (Demo)',
+          description: `${demoApp.serviceName} (${demoApp.referenceNumber}) moved to the next simulated stage.`,
+          actionPage: 'journey',
+          actionLabel: 'View Journey',
+          applicationId,
+        });
+        recordActivityEvent({
+          applicationId,
+          category: 'status',
+          title: 'Demo stage advanced',
+          description: `${demoApp.serviceName} moved to the next simulated milestone.`,
+          actionPage: 'journey',
+          actionLabel: 'View Journey',
         });
         return;
       }
@@ -1682,8 +2248,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         description: 'Demo simulation only.',
         tone: 'info',
       });
+      emitNotification({
+        category: 'applications',
+        title: 'Application progress updated',
+        description: `${target.serviceName} (${target.referenceNumber}) completed step ${nextCount}: ${target.stages[firstIncomplete].title}.`,
+        actionPage: 'journey',
+        actionLabel: 'View Journey',
+        applicationId,
+      });
+      recordActivityEvent({
+        applicationId,
+        category: 'status',
+        title: `Milestone completed: ${target.stages[firstIncomplete].title}`,
+        description: `${target.serviceName} (${target.referenceNumber}) step ${nextCount}.`,
+        actionPage: 'journey',
+        actionLabel: 'View Journey',
+      });
     },
-    [persisted.applications, user, reportWriteError, pushToast]
+    [persisted.applications, user, reportWriteError, pushToast, emitNotification, recordActivityEvent]
   );
 
   const resetDemoJourney = useCallback(
@@ -1786,6 +2368,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateUserProfile,
     notificationPrefs: persisted.notificationPrefs,
     updateNotificationPrefs,
+    language: persisted.language,
+    setLanguage,
+    t,
+    accessibilityPrefs: persisted.accessibilityPrefs,
+    updateAccessibilityPrefs,
+    visitChecklists: persisted.visitChecklists,
+    toggleVisitChecklistItem,
+    resetVisitChecklist,
+    notifications: persisted.notifications,
+    unreadNotificationsCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
+    clearAllNotifications,
+    savedRecommendations: persisted.savedRecommendations,
+    saveRecommendation,
+    deleteRecommendation,
+    finderPrefill,
+    clearFinderPrefill,
+    startApplicationFromFinder,
+    activityLog: persisted.activityLog,
+    recordActivityEvent,
     hasCompletedTour: persisted.hasCompletedTour,
     tourStatus: persisted.tourStatus,
     tourPhase,

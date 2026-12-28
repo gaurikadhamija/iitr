@@ -7,7 +7,13 @@ DriveEase is a citizen-first UX redesign prototype for India's Sarathi/Parivahan
 - **Core Licensing Workflows**: Explore all 6 licence services (Learner's Licence, Permanent Driving Licence, DL Renewal, Duplicate DL, Address Change, and International Driving Permit), step-by-step Application Wizard, My Applications, Appointments, Payments, Interactive Licence Journey timeline, Help & Road Signs quiz, and Profile & Settings.
 - **Smart Document Readiness Checker**: Service-specific document checklists (explicitly marked as prototype rules), readiness percentage & metrics dashboard, drag-and-drop/browse uploads (PDF/JPG/PNG) with client-side magic-byte integrity checks, size/empty/corrupt/duplicate detection, preview-before-confirmation modal, retry recovery, and Step 6 submission gate.
 - **Application Failure Recovery System**: Debounced draft auto-save with `Last saved` timestamp and save/offline/error indicator, exact draft & wizard step restoration via **Resume Application**, inline validation with focus-first summary, simulated `UPI`/`Debit Card`/`Net Banking` payment failure & retry recovery with duplicate-payment protection, calm offline banner, and Error Boundary recovery.
-- **Accessibility & Onboarding**: Simple Mode for plain-language guidance, Demo Workspace mode with synchronized sample data, and a scroll-locked 7-step Guided Tour.
+- **RTO Visit Preparation Assistant (`#rto-assistant`)**: Personalized appointment & RTO details (honestly labeling unavailable street address/phone/email instead of inventing data), service-aware interactive checklist synced with Document Readiness & payment status, mandatory/optional & original/photocopy badges, illustrative markers, readiness progress (`Not Started`, `Preparation in Progress`, `Almost Ready`, `Ready for Visit`), 6-step appointment preparation timeline, printable view, and `.TXT` checklist export.
+- **Citizen Notification Centre (`#notifications`)**: Global header notification bell with unread count badge and dropdown (`Mark All as Read`, `View All Notifications`), dedicated filterable centre (`All`, `Applications`, `Documents`, `Payments`, `Appointments`, `Unread only`), direct navigation links, event-driven notifications (drafts, documents, payments, appointments, reminders), and in-app notification preferences.
+- **Multilingual (English / हिंदी) & Inclusive Accessibility**: Header and settings language switcher preserving active route and state, natural citizen-friendly Hindi across navigation, headings, actions, and Phases 2–3 modules, plus persistent controls for **Simple Mode**, **Larger Text**, **High Contrast**, **Reduced Animation**, and **Simplified Navigation**.
+- **Smart Eligibility & Service Finder (`#service-finder`)**: Dynamic step-by-step questionnaire with follow-up logic only (intent, current licence, vehicle category, validity, age group, State/UT), honest eligibility outcomes (`Likely Eligible`, `Additional Info Required`, `Official Verification Required`), existing matching application detection, saved recommendations, and safe prefill transfer into the Application Wizard without erasing existing draft fields.
+- **Intelligent Application Status Tracker**: Upgraded **My Applications** and **My Licence Journey** views featuring a Smart Next Action engine, 5-part plain-language status explanations, applicable-only tracking milestones (skipping irrelevant test/track milestones for contactless services), and chronological Application Activity History merged from live events, documents, payments, and appointments.
+- **DriveEase Help Assistant (Global Floating Widget)**: Context-aware, multilingual (EN/हिंदी) floating conversational panel with page-specific suggested prompts, live workspace awareness, guided resolution buttons, and honest unknown-question fallbacks. Built as a **structured rule-based prototype assistant** backed by `officialData.ts` (no external AI API connected).
+- **Onboarding & Demo Workspace**: Demo Workspace mode with synchronized sample data and a scroll-locked 7-step Guided Tour.
 
 ## Technology Stack
 
@@ -37,16 +43,18 @@ DriveEase is a citizen-first UX redesign prototype for India's Sarathi/Parivahan
     ├── index.css               # Tailwind CSS v4 & Vanilla Latte theme tokens
     ├── assets/images/          # Active bundled UI illustrations
     ├── components/
+    │   ├── assistant/          # Global floating HelpAssistantWidget
     │   ├── auth/               # AuthPromptCard & DataErrorBanner
     │   ├── documents/          # DocumentReadinessPanel & SmartDocumentCard
-    │   ├── layout/             # AppShell navigation & offline/demo banners
+    │   ├── layout/             # AppShell navigation, language switcher, bell & banners
+    │   ├── notifications/      # Global NotificationBell dropdown
     │   ├── recovery/           # RecoveryBanner & SaveStatusIndicator
     │   ├── tour/               # GuidedTour spotlight overlay
-    │   └── ui/                 # Reusable cards, modals, toasts, ErrorBoundary
-    ├── context/                # AppContext state, sync, recovery & demo logic
+    │   └── ui/                 # Reusable cards, LanguageSwitcher, modals, toasts, ErrorBoundary
+    ├── context/                # AppContext state, sync, recovery, notifications, i18n, finder & logs
     ├── data/                   # Official reference data & demo workspace records
-    ├── lib/                    # Firebase init & Smart Document Readiness engine
-    ├── pages/                  # 10 application views
+    ├── lib/                    # Firebase init, i18n, checklist, readiness, finder, tracker & assistant engines
+    ├── pages/                  # 13 application views (incl. Service Finder, RTO Assistant & Notifications)
     ├── services/               # Firestore data access layer
     └── types/                  # Shared TypeScript definitions
 ```
@@ -114,4 +122,7 @@ Open `standalone/DriveEase-standalone.html` directly in your browser.
 
 - Local document validation checks format, file signature (magic bytes), size, and duplicate fingerprints only — it does not perform official OCR or Parivahan verification.
 - Raw uploaded binary files are never persisted inside `localStorage`; only metadata and session previews are held locally.
-- Payments, appointments, and application submissions are simulated demonstrations and never charge real funds or connect to government servers.
+- Payments, appointments, notifications, and application submissions are simulated in-app demonstrations and never send real SMS/emails, charge real funds, or connect to government servers.
+- RTO street addresses, phone numbers, and email addresses are not included in the reference dataset and are explicitly marked as unavailable instead of fabricated.
+- Phases 2 & 3 preferences (`language`, accessibility toggles, visit checklist ticks, notification history, saved Service Finder recommendations, and tracker activity logs) persist in browser `localStorage` so existing Firestore security rules remain untouched.
+- The floating **DriveEase Help Assistant** is a structured, rule-based client-side prototype assistant grounded in `officialData.ts` and live workspace state — no external LLM/AI API key or backend proxy is connected.

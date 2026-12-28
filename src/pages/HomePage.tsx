@@ -4,7 +4,9 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
+  Compass,
   CreditCard,
   FileText,
   FolderOpen,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ASSET_PATHS, FAQS, STATES_AND_RTOS } from '../data/officialData';
 import { useApp } from '../context/AppContext';
+import { buildVisitChecklist, computeVisitReadiness } from '../lib/rtoVisitChecklist';
 import { DrivingLicence3DCard } from '../components/ui/DrivingLicence3DCard';
 import { SafeImage } from '../components/ui/SafeImage';
 import { StatusIndicator } from '../components/ui/StatusIndicator';
@@ -80,6 +83,9 @@ export function HomePage() {
     dismissInterruptedNotice,
     resumeApplication,
     getReadinessForApplication,
+    visitChecklists,
+    language,
+    t,
   } = useApp();
 
   const [selectedPathId, setSelectedPathId] = useState(PATH_FINDER_OPTIONS[0].id);
@@ -93,8 +99,26 @@ export function HomePage() {
   ).length;
   const actionRequiredDocsCount = allDocuments.filter((d) => d.status === 'Action Required').length;
   const upcomingAppointments = allAppointments.filter(
-    (a) => a.status === 'Confirmed' || a.status === 'Rescheduled'
+    (a) => a.status === 'Confirmed' || a.status === 'Rescheduled' || a.status === 'Pending Slot'
   );
+  const nextAppointment = upcomingAppointments[0] || null;
+  const nextAptApp = nextAppointment
+    ? allApplications.find((a) => a.id === nextAppointment.applicationId) || activeApplication
+    : null;
+  const nextVisitSummary = nextAppointment
+    ? computeVisitReadiness(
+        buildVisitChecklist(
+          nextAppointment,
+          nextAptApp,
+          nextAptApp ? getReadinessForApplication(nextAptApp.id) : null,
+          nextAptApp
+            ? allPayments.some((p) => p.applicationId === nextAptApp.id && p.status === 'Successful')
+            : false,
+          language
+        ),
+        visitChecklists[nextAppointment.id] || {}
+      )
+    : null;
   const totalAppsCount = allApplications.length;
   const completedAppsCount = allApplications.filter(
     (a) => a.status === 'Completed (Demo)' || a.stages.every((s) => s.status === 'Completed')
@@ -198,13 +222,11 @@ export function HomePage() {
           </p>
 
           <h1 className="mt-4 font-display text-[32px] sm:text-[42px] lg:text-[48px] font-semibold text-espresso leading-[1.1] tracking-tight [text-wrap:balance]">
-            Your driving licence journey, made simpler.
+            {t('home.heroTitle')}
           </h1>
 
           <p className="mt-4 text-base sm:text-[17px] text-espresso-muted leading-relaxed max-w-xl">
-            {simpleMode
-              ? 'Apply for a licence, keep your papers ready, and check every step easily — all from one calm screen.'
-              : 'Everything you need to apply, manage and track your driving licence — with clear guidance and interactive previews.'}
+            {simpleMode ? t('home.heroSubtitleSimple') : t('home.heroSubtitle')}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -212,7 +234,7 @@ export function HomePage() {
               onClick={() => navigate('services')}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-all duration-150 shadow-warm-sm active:scale-[0.98] whitespace-nowrap"
             >
-              <span>Explore Services</span>
+              <span>{t('home.exploreServices')}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
             {!isDemoMode ? (
@@ -221,7 +243,7 @@ export function HomePage() {
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-cream-light/85 border border-latte text-espresso text-sm font-medium hover:bg-cream-light transition-colors whitespace-nowrap"
               >
                 <PlayCircle className="h-4 w-4 text-coffee" aria-hidden="true" />
-                <span>Explore Demo</span>
+                <span>{t('home.exploreDemo')}</span>
               </button>
             ) : (
               <button
@@ -229,7 +251,7 @@ export function HomePage() {
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-cream-light/85 border border-latte text-espresso text-sm font-medium hover:bg-cream-light transition-colors whitespace-nowrap"
               >
                 <Route className="h-4 w-4 text-coffee" aria-hidden="true" />
-                <span>View Demo Journey</span>
+                <span>{t('home.viewDemoJourney')}</span>
               </button>
             )}
           </div>
@@ -256,6 +278,76 @@ export function HomePage() {
             statusLabel={activeApplication ? (activeApplication.isDemo ? 'DEMO SAMPLE' : 'DRAFT PREVIEW') : 'SAMPLE CARD'}
           />
         </motion.div>
+      </section>
+
+      {/* Prominent RTO Visit Preparation Assistant Card */}
+      <section
+        aria-labelledby="rto-prep-heading"
+        className="rounded-[24px] border border-latte/75 p-6 sm:p-8 shadow-warm-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+        style={{
+          background:
+            'linear-gradient(125deg, rgba(252,249,243,0.96) 0%, rgba(232,220,195,0.72) 100%)',
+        }}
+      >
+        <div className="flex items-start gap-4 max-w-2xl">
+          <div className="h-12 w-12 rounded-2xl bg-coffee text-cream-light flex items-center justify-center shrink-0 shadow-warm-sm">
+            <ClipboardCheck className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 id="rto-prep-heading" className="font-display text-2xl font-semibold text-espresso">
+                {t('home.rtoCardTitle')}
+              </h2>
+              {nextVisitSummary && (
+                <span className="px-2.5 py-0.5 rounded-lg bg-cream-light border border-latte/70 text-[11px] font-semibold text-coffee tabular-nums">
+                  {nextVisitSummary.percent}% · {t(`rto.status.${nextVisitSummary.status}`)}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-espresso-muted leading-relaxed">
+              {nextAppointment ? t('home.rtoCardDescUpcoming') : t('home.rtoCardDescEmpty')}
+            </p>
+            {nextAppointment && (
+              <p className="text-xs text-espresso-soft font-medium tabular-nums pt-0.5">
+                {nextAppointment.date} · {nextAppointment.timeSlot} · {nextAppointment.rtoCode} — {nextAppointment.rtoName}
+              </p>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={() => navigate('rto-assistant')}
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors shadow-warm-sm whitespace-nowrap shrink-0 self-start lg:self-center"
+        >
+          <span>{t('home.rtoCardCta')}</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </section>
+
+      {/* Phase 3: Smart Eligibility & Service Finder Card */}
+      <section
+        aria-labelledby="service-finder-heading"
+        className="rounded-[24px] bg-cream-light/95 border border-beige-deep/85 p-6 sm:p-8 shadow-warm-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+      >
+        <div className="flex items-start gap-4 max-w-2xl">
+          <div className="h-12 w-12 rounded-2xl bg-beige text-coffee border border-latte/70 flex items-center justify-center shrink-0">
+            <Compass className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 id="service-finder-heading" className="font-display text-2xl font-semibold text-espresso">
+              {t('finder.homeCardTitle')}
+            </h2>
+            <p className="text-sm text-espresso-muted leading-relaxed">
+              {t('finder.homeCardDesc')}
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={() => navigate('service-finder')}
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-espresso text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors shadow-warm-sm whitespace-nowrap shrink-0 self-start lg:self-center"
+        >
+          <span>{t('finder.homeCardCta')}</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
       </section>
 
       {/* Interactive Path Finder Simulation */}
@@ -430,7 +522,7 @@ export function HomePage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="workspace-overview-heading" className="font-display text-2xl sm:text-3xl font-semibold text-espresso">
-              {isDemoMode ? 'Demo Workspace overview' : 'Your workspace overview'}
+              {isDemoMode ? `${t('nav.demoWorkspace')} · ${t('home.workspaceOverview')}` : t('home.workspaceOverview')}
             </h2>
             <p className="mt-1 text-sm text-espresso-muted">
               {isDemoMode
@@ -527,7 +619,7 @@ export function HomePage() {
 
           <div className="lg:col-span-7 rounded-[22px] bg-cream-light/95 border border-beige-deep/85 p-6 shadow-warm-sm space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-xl font-semibold text-espresso">Recent activity</h3>
+              <h3 className="font-display text-xl font-semibold text-espresso">{t('home.recentActivity')}</h3>
               <button
                 type="button"
                 onClick={() => navigate('applications')}
@@ -579,7 +671,7 @@ export function HomePage() {
           <div className="flex items-center justify-between gap-4 pb-5 border-b border-beige-deep/70">
             <div>
               <h2 className="font-display text-2xl font-semibold text-espresso">
-                {activeApplication ? 'Continue where you left off' : 'Your workspace is ready'}
+                {activeApplication ? t('home.continueTitle') : 'Your workspace is ready'}
               </h2>
               <p className="text-sm text-espresso-muted mt-1">
                 {activeApplication
@@ -651,8 +743,8 @@ export function HomePage() {
                   >
                     <span>
                       {activeApplication.status === 'Draft'
-                        ? 'Resume Application'
-                        : 'Open Licence Journey'}
+                        ? t('common.resumeApplication')
+                        : t('home.openJourney')}
                     </span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -660,7 +752,7 @@ export function HomePage() {
                     onClick={() => navigate('documents', { applicationId: activeApplication.id })}
                     className="px-4 py-2.5 rounded-xl border border-latte text-sm font-medium text-espresso hover:bg-beige/60 transition-colors whitespace-nowrap"
                   >
-                    Check Documents
+                    {t('home.checkDocuments')}
                   </button>
                 </div>
               </div>

@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Bell, Cloud, Compass, Eye, LogIn, LogOut, PlayCircle, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  Cloud,
+  Compass,
+  Contrast,
+  Eye,
+  Globe,
+  LayoutList,
+  LogIn,
+  LogOut,
+  PlayCircle,
+  Sparkles,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import { DEMO_USER_PROFILE, STATES_AND_RTOS } from '../data/officialData';
 import { useApp } from '../context/AppContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { DrivingLicence3DCard } from '../components/ui/DrivingLicence3DCard';
+import { LanguageSwitcher } from '../components/ui/LanguageSwitcher';
 import { DataErrorBanner } from '../components/auth/AuthPromptCard';
 import { IS_FILE_PROTOCOL } from '../lib/firebase';
 
@@ -24,10 +39,13 @@ export function ProfileSettingsPage() {
     setStateAndRto,
     simpleMode,
     setSimpleMode,
+    accessibilityPrefs,
+    updateAccessibilityPrefs,
     isDemoMode,
     setDemoMode,
     replayTour,
     clearAllLocalData,
+    t,
   } = useApp();
 
   const effectiveProfile =
@@ -66,12 +84,10 @@ export function ProfileSettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 p-6 sm:p-8 shadow-warm-sm">
         <div className="lg:col-span-6 space-y-2.5">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Profile &amp; Settings
+            {t('settings.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed">
-            {user
-              ? 'Your profile, default State/RTO, readability settings, and drafts sync privately to your Google account.'
-              : 'Manage your default State/RTO, readability preferences, and guided tour settings. Sign in with Google to sync across devices.'}
+            {t('settings.subtitle')}
           </p>
         </div>
         <div className="lg:col-span-6 flex justify-center">
@@ -143,7 +159,7 @@ export function ProfileSettingsPage() {
         className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-2xl font-semibold text-espresso">Personal preferences</h2>
+          <h2 className="font-display text-2xl font-semibold text-espresso">{t('settings.personalTitle')}</h2>
           {isShowingSampleProfile && (
             <span className="text-[11px] font-semibold uppercase tracking-wider text-coffee">
               Sample Information (Demo)
@@ -214,19 +230,35 @@ export function ProfileSettingsPage() {
             type="submit"
             className="px-6 py-2.5 rounded-xl bg-coffee text-cream-light text-sm font-medium hover:bg-coffee-dark transition-colors shadow-warm-sm"
           >
-            Save Preferences
+            {t('settings.savePrefs')}
           </button>
         </div>
       </form>
+
+      {/* Language Selector */}
+      <section className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div className="flex items-start gap-3">
+          <Globe className="h-5 w-5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-espresso">{t('settings.langTitle')}</h2>
+            <p className="text-xs sm:text-sm text-espresso-muted mt-0.5 max-w-xl">
+              {t('settings.langDesc')}
+            </p>
+          </div>
+        </div>
+        <div className="shrink-0">
+          <LanguageSwitcher />
+        </div>
+      </section>
 
       {/* Notification Preferences (Local Demo Controls) */}
       <section className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm space-y-5">
         <div className="flex items-start gap-3">
           <Bell className="h-5 w-5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
           <div>
-            <h2 className="font-display text-2xl font-semibold text-espresso">Notification preferences</h2>
+            <h2 className="font-display text-2xl font-semibold text-espresso">{t('settings.notifTitle')}</h2>
             <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">
-              Preview alert preferences saved locally in this browser (no real SMS or emails are sent).
+              {t('settings.notifDesc')}
             </p>
           </div>
         </div>
@@ -234,22 +266,22 @@ export function ProfileSettingsPage() {
           {([
             {
               key: 'applicationUpdates' as const,
-              title: 'Application status updates',
+              title: t('settings.pref.applicationUpdates'),
               desc: 'Milestone progress notifications for drafts and submitted flows.',
             },
             {
               key: 'documentAlerts' as const,
-              title: 'Document review alerts',
+              title: t('settings.pref.documentAlerts'),
               desc: 'Reminders when a photo, signature, or address proof needs attention.',
             },
             {
               key: 'appointmentReminders' as const,
-              title: 'Appointment reminders',
+              title: t('settings.pref.appointmentReminders'),
               desc: 'Checklist alerts ahead of scheduled driving test slots.',
             },
             {
               key: 'paymentReceipts' as const,
-              title: 'Payment receipt summaries',
+              title: t('settings.pref.paymentReceipts'),
               desc: 'Instant summary logs for completed or pending fee demonstrations.',
             },
           ]).map((pref) => {
@@ -269,7 +301,7 @@ export function ProfileSettingsPage() {
                     enabled ? 'bg-coffee text-cream-light' : 'bg-beige text-espresso hover:bg-beige-deep'
                   }`}
                 >
-                  {enabled ? 'On' : 'Off'}
+                  {enabled ? t('nav.on') : t('nav.off')}
                 </button>
               </div>
             );
@@ -277,16 +309,19 @@ export function ProfileSettingsPage() {
         </div>
       </section>
 
-      {/* Experience & Accessibility Toggles */}
+      {/* Inclusive Accessibility & Simple Mode */}
       <section className="rounded-[22px] bg-cream-light border border-beige-deep/80 p-6 sm:p-8 shadow-warm-sm divide-y divide-beige-deep/70">
-        <div className="pb-5 flex items-center justify-between gap-4">
+        <div className="pb-5">
+          <h2 className="font-display text-2xl font-semibold text-espresso">{t('settings.a11yTitle')}</h2>
+          <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">{t('settings.a11yDesc')}</p>
+        </div>
+
+        <div className="py-5 flex items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Eye className="h-5 w-5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
             <div>
-              <h3 className="text-sm sm:text-base font-semibold text-espresso">Simple Mode</h3>
-              <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">
-                Uses simpler language, larger readable text, gentler spacing, and reduces visual extras.
-              </p>
+              <h3 className="text-sm sm:text-base font-semibold text-espresso">{t('settings.simpleModeTitle')}</h3>
+              <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">{t('settings.simpleModeDesc')}</p>
             </div>
           </div>
           <button
@@ -299,9 +334,63 @@ export function ProfileSettingsPage() {
                 : 'bg-beige text-espresso hover:bg-beige-deep'
             }`}
           >
-            {simpleMode ? 'On' : 'Off'}
+            {simpleMode ? t('nav.on') : t('nav.off')}
           </button>
         </div>
+
+        {([
+          {
+            key: 'largeText' as const,
+            icon: Type,
+            title: t('settings.largeTextTitle'),
+            desc: t('settings.largeTextDesc'),
+          },
+          {
+            key: 'highContrast' as const,
+            icon: Contrast,
+            title: t('settings.highContrastTitle'),
+            desc: t('settings.highContrastDesc'),
+          },
+          {
+            key: 'reducedMotion' as const,
+            icon: Sparkles,
+            title: t('settings.reducedMotionTitle'),
+            desc: t('settings.reducedMotionDesc'),
+          },
+          {
+            key: 'simplifiedNav' as const,
+            icon: LayoutList,
+            title: t('settings.simplifiedNavTitle'),
+            desc: t('settings.simplifiedNavDesc'),
+          },
+        ]).map((opt) => {
+          const Icon = opt.icon;
+          const enabled = accessibilityPrefs[opt.key];
+          return (
+            <div key={opt.key} className="py-5 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Icon className="h-5 w-5 text-coffee mt-0.5 shrink-0" aria-hidden="true" />
+                <div>
+                  <h3 className="text-sm sm:text-base font-semibold text-espresso">{opt.title}</h3>
+                  <p className="text-xs sm:text-sm text-espresso-muted mt-0.5">{opt.desc}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                onClick={() => updateAccessibilityPrefs({ [opt.key]: !enabled })}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  enabled
+                    ? 'bg-coffee text-cream-light'
+                    : 'bg-beige text-espresso hover:bg-beige-deep'
+                }`}
+              >
+                {enabled ? t('nav.on') : t('nav.off')}
+              </button>
+            </div>
+          );
+        })}
 
         <div className="py-5 flex items-center justify-between gap-4">
           <div className="flex items-start gap-3">

@@ -6,9 +6,11 @@ import {
   ChevronDown,
   Clock,
   FastForward,
+  History,
   Info,
   PlayCircle,
   RotateCcw,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -18,6 +20,12 @@ import {
   buildJourneyStages,
 } from '../data/officialData';
 import { useApp } from '../context/AppContext';
+import {
+  buildApplicableMilestones,
+  buildApplicationActivityHistory,
+  getSmartNextAction,
+  getStatusExplanation,
+} from '../lib/applicationTracker';
 import type { JourneyStage } from '../types/driveease';
 import { SafeImage } from '../components/ui/SafeImage';
 import { StatusIndicator } from '../components/ui/StatusIndicator';
@@ -27,6 +35,11 @@ import { CardListSkeleton } from '../components/ui/SkeletonCards';
 export function LicenceJourneyPage() {
   const {
     allApplications,
+    allDocuments,
+    allPayments,
+    allAppointments,
+    activityLog,
+    language,
     activeApplication,
     setActiveApplicationId,
     selectedStateCode,
@@ -36,12 +49,14 @@ export function LicenceJourneyPage() {
     simpleMode,
     advanceDemoStage,
     resetDemoJourney,
+    resumeApplication,
     navigate,
     authReady,
     user,
     isDataLoading,
     dataError,
     retryLoadData,
+    t,
   } = useApp();
 
   const [previewServiceId, setPreviewServiceId] = useState<string>('new-driving-preview');
@@ -73,6 +88,51 @@ export function LicenceJourneyPage() {
   const progressPct = displayStages.length ? Math.round((completedCount / displayStages.length) * 100) : 0;
   const canSimulate = Boolean(activeApplication && previewServiceId === 'new-driving-preview');
 
+  const smartAction = useMemo(
+    () =>
+      canSimulate && activeApplication
+        ? getSmartNextAction(activeApplication, allDocuments, allPayments, allAppointments, language)
+        : null,
+    [canSimulate, activeApplication, allDocuments, allPayments, allAppointments, language]
+  );
+
+  const statusExplanation = useMemo(
+    () =>
+      canSimulate && activeApplication
+        ? getStatusExplanation(activeApplication, allDocuments, allPayments, allAppointments, language)
+        : null,
+    [canSimulate, activeApplication, allDocuments, allPayments, allAppointments, language]
+  );
+
+  const applicableMilestones = useMemo(
+    () =>
+      canSimulate && activeApplication
+        ? buildApplicableMilestones(
+            activeApplication,
+            allDocuments,
+            allPayments,
+            allAppointments,
+            language
+          )
+        : [],
+    [canSimulate, activeApplication, allDocuments, allPayments, allAppointments, language]
+  );
+
+  const activityHistory = useMemo(
+    () =>
+      canSimulate && activeApplication
+        ? buildApplicationActivityHistory(
+            activeApplication,
+            activityLog,
+            allDocuments,
+            allPayments,
+            allAppointments,
+            language
+          )
+        : [],
+    [canSimulate, activeApplication, activityLog, allDocuments, allPayments, allAppointments, language]
+  );
+
   useEffect(() => {
     const focusStage =
       displayStages.find((s) => s.status === 'Action Required') ||
@@ -102,12 +162,10 @@ export function LicenceJourneyPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-4">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            My Licence Journey
+            {t('journey.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            {simpleMode
-              ? 'Follow each step of your application from start to finish. Click any milestone to read simple instructions.'
-              : 'An interactive visual timeline showing completed milestones, active checkpoints, and what needs your attention next.'}
+            {simpleMode ? t('journey.subtitleSimple') : t('journey.subtitle')}
           </p>
 
           <div className="flex flex-wrap items-end gap-3 pt-1">
@@ -244,6 +302,162 @@ export function LicenceJourneyPage() {
           This timeline and the &ldquo;Simulate Next Stage&rdquo; preview button are interactive UX companions — official status records always come from Parivahan / Sarathi.
         </span>
       </div>
+
+      {/* Phase 3: Smart Next Action & 5-part Status Explanation */}
+      {smartAction && statusExplanation && activeApplication && (
+        <section className="space-y-4">
+          <div
+            className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              smartAction.urgency === 'high'
+                ? 'bg-[#f8e8e4] border-[#e3b7a8] text-[#7c3022]'
+                : smartAction.urgency === 'medium'
+                  ? 'bg-[#fcf3e2] border-[#e7cd91] text-[#6d4512]'
+                  : 'bg-cream-light border-latte/70 text-espresso'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <Sparkles className="h-5 w-5 mt-0.5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide opacity-80">
+                  {t('tracker.smartNextAction')}
+                </p>
+                <p className="text-base font-bold mt-0.5">{smartAction.title}</p>
+                <p className="text-xs sm:text-sm opacity-90 mt-0.5">{smartAction.description}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                smartAction.actionPage === 'apply'
+                  ? resumeApplication(activeApplication.id)
+                  : navigate(smartAction.actionPage, { applicationId: activeApplication.id })
+              }
+              className="rounded-xl bg-espresso px-4 py-2.5 text-xs sm:text-sm font-semibold text-cream-light hover:opacity-90 transition-opacity shrink-0 self-start sm:self-center whitespace-nowrap"
+            >
+              {smartAction.actionLabel}
+            </button>
+          </div>
+
+          <div className="rounded-[22px] border border-beige-deep/85 bg-cream-light/95 p-5 sm:p-6 space-y-4 shadow-warm-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-semibold text-espresso">
+                {t('tracker.statusExplanation')} — {statusExplanation.statusLabel}
+              </h3>
+              <span className="text-[11px] font-medium text-espresso-soft">
+                {t('tracker.demoNotice')}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+              <div className="rounded-xl bg-beige/45 p-3.5">
+                <p className="font-semibold text-espresso">{t('tracker.whatItMeans')}</p>
+                <p className="mt-1 text-espresso-muted leading-relaxed">{statusExplanation.meaning}</p>
+              </div>
+              <div className="rounded-xl bg-beige/45 p-3.5">
+                <p className="font-semibold text-espresso">{t('tracker.whatHappened')}</p>
+                <p className="mt-1 text-espresso-muted leading-relaxed">{statusExplanation.whatHappened}</p>
+              </div>
+              <div className="rounded-xl bg-beige/45 p-3.5">
+                <p className="font-semibold text-espresso">{t('tracker.whatIsHappening')}</p>
+                <p className="mt-1 text-espresso-muted leading-relaxed">{statusExplanation.whatIsHappening}</p>
+              </div>
+              <div className="rounded-xl bg-beige/45 p-3.5">
+                <p className="font-semibold text-espresso">{t('tracker.actionRequired')}</p>
+                <p className={`mt-1 font-semibold ${statusExplanation.citizenActionRequired ? 'text-[#8B3B24]' : 'text-[#2F5B31]'}`}>
+                  {statusExplanation.citizenActionRequired ? t('tracker.yes') : t('tracker.no')}
+                </p>
+              </div>
+              <div className="rounded-xl bg-beige/45 p-3.5 sm:col-span-2">
+                <p className="font-semibold text-espresso">{t('tracker.nextExpected')}</p>
+                <p className="mt-1 text-espresso-muted leading-relaxed">{statusExplanation.nextExpectedStep}</p>
+              </div>
+            </div>
+          </div>
+
+          {applicableMilestones.length > 0 && (
+            <div className="rounded-[22px] border border-beige-deep/85 bg-cream-light/95 p-5 sm:p-6 space-y-4 shadow-warm-sm">
+              <h3 className="font-display text-lg font-semibold text-espresso">
+                {t('tracker.milestonesTitle')}
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {applicableMilestones.map((ms) => (
+                  <div
+                    key={ms.id}
+                    className={`rounded-2xl border p-4 space-y-1.5 ${
+                      ms.status === 'Completed'
+                        ? 'border-[#b7d3b0] bg-[#f3f8f1]'
+                        : ms.status === 'Action Required'
+                          ? 'border-[#e3b7a8] bg-[#fdf2ee]'
+                          : ms.status === 'In Progress'
+                            ? 'border-[#e7cd91] bg-[#fff9ec]'
+                            : 'border-beige-deep bg-cream'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-espresso-soft">
+                        Step {ms.stepNumber}
+                      </span>
+                      <StatusIndicator status={ms.status} />
+                    </div>
+                    <p className="text-sm font-semibold text-espresso">{ms.title}</p>
+                    <p className="text-xs text-espresso-muted leading-relaxed">{ms.explanation}</p>
+                    {ms.actionPage && ms.actionLabel && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          ms.actionPage === 'apply'
+                            ? resumeApplication(activeApplication.id)
+                            : navigate(ms.actionPage!, { applicationId: activeApplication.id })
+                        }
+                        className="pt-1 text-xs font-semibold text-coffee hover:underline"
+                      >
+                        {ms.actionLabel} →
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activityHistory.length > 0 && (
+            <div className="rounded-[22px] border border-beige-deep/85 bg-cream-light/95 p-5 sm:p-6 space-y-4 shadow-warm-sm">
+              <h3 className="flex items-center gap-2 font-display text-lg font-semibold text-espresso">
+                <History className="h-4 w-4 text-coffee" aria-hidden="true" />
+                {t('tracker.activityHistory')}
+              </h3>
+              <ol className="space-y-2">
+                {activityHistory.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-xl bg-beige/40 px-4 py-2.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-espresso">{ev.title}</p>
+                      <p className="text-espresso-muted mt-0.5">{ev.description}</p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-[11px] text-espresso-soft tabular-nums">{ev.timestamp}</span>
+                      {ev.actionPage && ev.actionLabel && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            ev.actionPage === 'apply'
+                              ? resumeApplication(activeApplication.id)
+                              : navigate(ev.actionPage!, { applicationId: activeApplication.id })
+                          }
+                          className="text-[11px] font-semibold text-coffee hover:underline"
+                        >
+                          {ev.actionLabel}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Responsive Interactive Vertical Timeline */}
       <ol className="relative space-y-4">

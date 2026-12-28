@@ -42,6 +42,7 @@ export function PaymentsPage() {
     dataError,
     retryLoadData,
     pushToast,
+    t,
   } = useApp();
 
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentRecord | null>(null);
@@ -160,10 +161,10 @@ export function PaymentsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-3">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Payments &amp; Fee Guide
+            {t('payments.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            Estimate indicative statutory charges, simulate Successful, Pending, or Failed payment outcomes, and test safe Retry Payment recovery without risking real funds.
+            {t('payments.subtitle')}
           </p>
           <div className="pt-1 flex flex-wrap gap-2.5">
             <button
@@ -237,7 +238,7 @@ export function PaymentsPage() {
             </span>
             <div>
               <h2 className="font-display text-2xl font-semibold text-espresso">
-                Interactive fee estimator &amp; recovery simulator
+                {t('payments.estimatorTitle')}
               </h2>
               <p className="text-xs sm:text-sm text-espresso-muted">
                 Preview indicative CMVR charges and test how DriveEase handles payment outcomes.
@@ -420,7 +421,7 @@ export function PaymentsPage() {
       {/* Payment History & Receipts */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-2xl font-semibold text-espresso">Transactions &amp; receipts</h2>
+          <h2 className="font-display text-2xl font-semibold text-espresso">{t('payments.transactionsTitle')}</h2>
           {allPayments.length > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap">
               {(['All', 'Successful', 'Pending', 'Failed'] as const).map((tab) => {

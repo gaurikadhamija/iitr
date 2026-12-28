@@ -65,7 +65,7 @@ function RoadSignGraphic({ signKey }: { signKey: 'stop' | 'no-uturn' | 'pedestri
 }
 
 export function HelpSupportPage() {
-  const { simpleMode, replayTour, setDemoMode, isDemoMode } = useApp();
+  const { simpleMode, replayTour, setDemoMode, isDemoMode, t } = useApp();
   const [category, setCategory] = useState<'all' | FaqItem['category']>('all');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(FAQS[0].id);
@@ -93,10 +93,10 @@ export function HelpSupportPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center rounded-[26px] border border-latte/60 bg-cream-light/90 overflow-hidden shadow-warm-sm">
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-4">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso">
-            Help &amp; Support
+            {t('help.title')}
           </h1>
           <p className="text-sm sm:text-base text-espresso-muted leading-relaxed max-w-xl">
-            Plain-language FAQs, an interactive road-signs refresher for Learner&apos;s Licence tests, and a one-click replay of the guided tour.
+            {t('help.subtitle')}
           </p>
           <button
             onClick={replayTour}
