@@ -12,9 +12,29 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..500&family=IBM+Plex+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400..700;1,400..500&display=swap" rel="stylesheet" />
+    <script>
+      if (window.location.protocol === 'file:') {
+        window.location.replace('./DriveEase-standalone.html' + (window.location.hash || ''));
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="max-width:560px;margin:64px auto;padding:28px;border-radius:20px;background:#fcf9f3;border:1px solid #e8dcc3;font-family:system-ui,-apple-system,sans-serif;color:#3b2a20;">
+        <h1 style="margin:0 0 8px;font-size:22px;">JavaScript is required to run DriveEase</h1>
+        <p style="margin:0;font-size:14px;line-height:1.6;color:#6b5748;">Enable JavaScript in your browser, then open <strong>DriveEase-standalone.html</strong> directly or double-click <strong>START_DRIVEBEES.bat</strong>.</p>
+      </div>
+    </noscript>
+    <script>
+      if (window.location.protocol === 'file:') {
+        document.getElementById('root').innerHTML =
+          '<div style="max-width:560px;margin:64px auto;padding:28px;border-radius:20px;background:#fcf9f3;border:1px solid #e8dcc3;font-family:system-ui,-apple-system,sans-serif;color:#3b2a20;">' +
+          '<h1 style="margin:0 0 8px;font-size:22px;">Opening DriveEase...</h1>' +
+          '<p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#6b5748;">If you are not redirected automatically, open <a href="./DriveEase-standalone.html" style="color:#7a4f34;font-weight:600;">DriveEase-standalone.html</a> directly, or double-click <strong>START_DRIVEBEES.bat</strong> on Windows.</p>' +
+          '</div>';
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

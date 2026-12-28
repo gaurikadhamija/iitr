@@ -24,7 +24,9 @@ DriveEase is a citizen-first UX redesign prototype for India's Sarathi/Parivahan
 
 ```text
 .
-├── index.html                  # Standard Vite entry point
+├── index.html                  # Standard Vite entry point (auto-redirects file:// to standalone)
+├── DriveEase-standalone.html   # Pre-built double-click file:// bundle (uses ./src/assets/images/)
+├── START_DRIVEBEES.bat         # Windows one-click local server launcher (with standalone fallback)
 ├── package.json                # Scripts and dependencies
 ├── tsconfig.json               # TypeScript configuration
 ├── vite.config.ts              # Vite configuration
@@ -96,15 +98,28 @@ npm run build
 npm run preview
 ```
 
-### Optional Standalone Single-File Export
+### Running Locally on Windows (Two Supported Options)
 
-To generate a self-contained double-clickable HTML file (saved inside the gitignored `standalone/` folder without modifying the root Vite `index.html`):
+**Option A — Double-Click Directly (No Node.js Required)**
+1. Download and extract the ZIP folder anywhere on your computer.
+2. Double-click **`index.html`** (automatically opens **`DriveEase-standalone.html`**) or double-click **`DriveEase-standalone.html`** directly.
+3. The full DriveEase / Drivebees UI loads directly in your browser using relative `./src/assets/images/` assets and local `localStorage` persistence.
+   - *Backend note*: Google Sign-In and Cloud Firestore sync require `http://` or `https://` hosting and are cleanly disabled under `file://` with a clear standalone demo notice.
+
+**Option B — Local Server with `START_DRIVEBEES.bat` (Recommended for Full Dev/Auth Mode)**
+1. Download and extract the ZIP folder.
+2. Double-click **`START_DRIVEBEES.bat`**.
+3. If Node.js is installed, it automatically installs packages on the first run (`npm install`), starts the local server on `http://localhost:3000`, and opens your browser. If Node.js is not installed, it automatically opens `DriveEase-standalone.html` instead.
+
+### Optional: Rebuild Standalone Bundle
+
+Whenever you change source files in `src/`, rebuild the double-click bundle with:
 
 ```bash
 npm run build:standalone
 ```
 
-Open `standalone/DriveEase-standalone.html` directly in your browser.
+This updates **`DriveEase-standalone.html`** in the project root (using relative `./src/assets/` paths so it stays lightweight for GitHub and Google AI Studio) while keeping root **`index.html`** clean as the standard Vite entry point.
 
 ## Deployment & Firebase Notes
 
@@ -114,9 +129,9 @@ Open `standalone/DriveEase-standalone.html` directly in your browser.
 
 ## GitHub & Google AI Studio Compatibility
 
-- Root `index.html` is a clean Vite HTML entry point (`<script type="module" src="/src/main.tsx">`).
-- Build artifacts (`dist/`), standalone exports (`standalone/`), archives (`*.zip`), dependencies (`node_modules/`), and local environment files (`.env*`) are excluded via `.gitignore`.
-- Exporting to GitHub, downloading as a ZIP, extracting, and re-importing into Google AI Studio preserves the complete source cleanly with no nested archives or oversized inline bundles.
+- Root `index.html` remains a clean, tiny Vite HTML entry point (`<script type="module" src="/src/main.tsx">`).
+- `DriveEase-standalone.html` is a separate sibling file (~1.9 MB) referencing the existing `./src/assets/images/` files — it is never bundled over `index.html`.
+- Build artifacts (`dist/`), temp standalone folders (`standalone/`, `.standalone-build/`), archives (`*.zip`), dependencies (`node_modules/`), and local environment files (`.env*`) are excluded via `.gitignore`.
 
 ## Known Prototype Limitations
 

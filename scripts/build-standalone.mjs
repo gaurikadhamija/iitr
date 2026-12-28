@@ -9,24 +9,54 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.resolve(ROOT, '.standalone-build');
-const STANDALONE_DIR = path.resolve(ROOT, 'standalone');
-const ASSETS_OUT = path.resolve(STANDALONE_DIR, 'standalone-assets');
+const OUT_HTML_PATH = path.resolve(ROOT, 'DriveEase-standalone.html');
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|svg|ico)$/i;
+
+/**
+ * Resolves static image imports under src/assets to lightweight relative URLs
+ * ("./src/assets/...") so DriveEase-standalone.html stays compact (~1.9 MB)
+ * while loading every illustration natively over file:// from the extracted ZIP.
+ */
+function relativeAssetsPlugin() {
+  const referencedAssets = new Set();
+  return {
+    name: 'driveease-relative-assets',
+    enforce: 'pre',
+    load(id) {
+      const cleanId = id.split('?')[0];
+      if (!IMAGE_EXT_RE.test(cleanId)) return null;
+      const absPath = path.resolve(cleanId);
+      const srcAssetsDir = path.resolve(ROOT, 'src', 'assets');
+      if (!absPath.startsWith(srcAssetsDir)) return null;
+      const relFromRoot = path.relative(ROOT, absPath).split(path.sep).join('/');
+      if (!fs.existsSync(absPath)) {
+        throw new Error(`Referenced asset missing on disk: ${relFromRoot}`);
+      }
+      referencedAssets.add(relFromRoot);
+      return `export default ${JSON.stringify(`./${relFromRoot}`)};`;
+    },
+    buildEnd() {
+      this.meta.referencedAssets = referencedAssets;
+    },
+  };
+}
 
 async function buildStandalone() {
-  console.log('Building standalone file:// compatible DriveEase bundle...');
+  console.log('Building file:// compatible DriveEase-standalone.html...');
   process.env.NODE_ENV = 'production';
   process.env.BABEL_ENV = 'production';
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
-  fs.rmSync(STANDALONE_DIR, { recursive: true, force: true });
-  fs.mkdirSync(STANDALONE_DIR, { recursive: true });
+
+  const assetsPlugin = relativeAssetsPlugin();
 
   await build({
     configFile: false,
     mode: 'production',
     root: ROOT,
     base: './',
-    plugins: [react({ jsxRuntime: 'automatic' }), tailwindcss()],
+    plugins: [assetsPlugin, react({ jsxRuntime: 'automatic' }), tailwindcss()],
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),
     },
@@ -63,7 +93,6 @@ async function buildStandalone() {
 
   const jsPath = path.resolve(OUT_DIR, 'driveease.iife.js');
   const cssPath = path.resolve(OUT_DIR, 'driveease.css');
-  const builtAssetsDir = path.resolve(OUT_DIR, 'standalone-assets');
 
   if (!fs.existsSync(jsPath)) {
     throw new Error('Standalone JS bundle was not emitted.');
@@ -71,14 +100,6 @@ async function buildStandalone() {
 
   let jsCode = fs.readFileSync(jsPath, 'utf8');
   let cssCode = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, 'utf8') : '';
-
-  // Copy emitted image assets into standalone/standalone-assets/ only if any were emitted un-inlined
-  if (fs.existsSync(builtAssetsDir)) {
-    const files = fs.readdirSync(builtAssetsDir);
-    if (files.length > 0) {
-      fs.cpSync(builtAssetsDir, ASSETS_OUT, { recursive: true, force: true });
-    }
-  }
 
   // Safely escape closing tags and HTML5-disallowed control characters
   // (e.g. Firebase's minified "\u0001", "\u0010", "\u0011" literals)
@@ -91,6 +112,11 @@ async function buildStandalone() {
   cssCode = cssCode
     .replace(/<\/style/gi, '<\\/style')
     .replace(CONTROL_CHAR_RE, (ch) => `\\${ch.charCodeAt(0).toString(16)} `);
+
+  // Verify no raw module syntax or invalid control chars remain
+  if (jsCode.includes('import.meta')) {
+    throw new Error('Standalone JS still contains import.meta which fails in classic <script> tags.');
+  }
 
   const html = `<!doctype html>
 <html lang="en">
@@ -110,19 +136,32 @@ async function buildStandalone() {
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      window.__DRIVEEASE_STANDALONE__ = true;
+      window.addEventListener('error', function (e) {
+        var root = document.getElementById('root');
+        if (root && !root.hasChildNodes()) {
+          root.innerHTML =
+            '<div style="max-width:560px;margin:64px auto;padding:28px;border-radius:20px;background:#fcf9f3;border:1px solid #e8dcc3;font-family:system-ui,-apple-system,sans-serif;color:#3b2a20;">' +
+            '<h1 style="margin:0 0 8px;font-size:22px;">DriveEase could not start</h1>' +
+            '<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#6b5748;">A browser error prevented the standalone bundle from rendering. Try double-clicking <strong>START_DRIVEBEES.bat</strong> or running <code>npm run dev</code>.</p>' +
+            '<pre style="margin:0;padding:12px;border-radius:12px;background:#f4ece0;font-size:12px;overflow:auto;">' +
+            String(e.message || e.error || 'Unknown error').replace(/[<>]/g, '') +
+            '</pre></div>';
+        }
+      });
+    </script>
     <script>${jsCode}</script>
   </body>
 </html>
 `;
 
-  const outHtmlPath = path.resolve(STANDALONE_DIR, 'DriveEase-standalone.html');
-  fs.writeFileSync(outHtmlPath, html, 'utf8');
+  fs.writeFileSync(OUT_HTML_PATH, html, 'utf8');
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
 
   const sizeMb = (Buffer.byteLength(html, 'utf8') / (1024 * 1024)).toFixed(2);
-  const assetsList = fs.existsSync(ASSETS_OUT) ? fs.readdirSync(ASSETS_OUT) : [];
-  console.log(`Generated standalone/DriveEase-standalone.html (${sizeMb} MB) with ${assetsList.length} external assets.`);
-  console.log('Root /index.html was kept clean as the standard Vite entry point.');
+  console.log(`Generated DriveEase-standalone.html (${sizeMb} MB) using relative ./src/assets/ paths.`);
+  console.log('Root /index.html kept clean as the standard Vite entry point.');
 }
 
 buildStandalone().catch((err) => {
